@@ -69,12 +69,14 @@ $out = 'src-tauri/gen/android/app/build/outputs/apk'
 adb -s $serial install -r "$out/universal/debug/app-universal-debug.apk"
 adb -s $serial install -r -t "$out/androidTest/universal/debug/app-universal-debug-androidTest.apk"
 node tests/android/smoke.mjs
+node tests/android/replies.mjs
 node tests/android/layout.mjs
 node tests/android/print.mjs
 node tests/android/ai.mjs
 ```
 
 - `smoke.mjs` 操作已安装应用的调试 WebView，检查首次启动、系统返回、设置、两组导航的保存与重启、引用回复、附件字节和草稿恢复。它会写入一个虚构的下载文件并舍弃自己创建的回复草稿。
+- `replies.mjs` 检查全部回复的发件账户、收件人和抄送，重启应用后再核对原有草稿和引用。转发时检查原附件缺失提示，验证随后转发其他邮件不会带入原收件人。仅使用演示邮件，不发送。
 - `layout.mjs` 在测试模拟器上临时调整屏幕尺寸，检查跨行拖动、三栏布局、旋转后的会话、横屏键盘和返回行为。启用屏幕软键盘，关闭自动旋转，测试完成后自动还原尺寸。
 - `print.mjs` 在系统打印服务可用的模拟器上打开两次打印预览，分别取消并确认回到原会话。测试不提交打印任务。
 - `ai.mjs` 通过 `adb reverse` 接到只监听本机的临时服务，使用内置 AI 命令验证流式回复、润色和待办。要求 AI 未启用、没有已保存的模型密钥且关闭自动提取。完成后移除测试密钥并恢复原模型配置。
