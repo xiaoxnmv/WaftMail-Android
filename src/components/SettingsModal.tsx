@@ -1236,14 +1236,19 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                 <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--waftmail-ink)]">
                   {navItems.find((n) => n.id === tab)?.label}
                 </h3>
-                <PressButton
+                {isMobile ? (
+                  <button type="button" className="mobile-settings-close" aria-label={uiText("关闭设置")}
+                    onClick={() => setSettingsOpen(false)}>
+                    <X size={18} aria-hidden />{uiText("关闭")}
+                  </button>
+                ) : <PressButton
                   size="icon"
                   tooltip={uiText("关闭设置")}
                   onClick={() => setSettingsOpen(false)}
                   className="w-7 h-7 rounded-full text-[var(--waftmail-ink-3)] hover:text-[var(--waftmail-ink)] hover:bg-[var(--waftmail-settings-control)]"
                 >
                   <X className="w-4 h-4" />
-                </PressButton>
+                </PressButton>}
               </div>
 
               <div ref={scrollArea} className="flex-1 overflow-y-auto waftmail-scroll px-7 pb-7 pt-1">

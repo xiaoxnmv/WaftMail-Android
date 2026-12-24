@@ -295,7 +295,7 @@ pub async fn chat_completion(
 }
 
 /// The key saved for the configured service, or why there is nothing to ask.
-fn usable_key(cfg: &AiConfig) -> Result<Option<String>, AiFailure> {
+pub(crate) fn usable_key(cfg: &AiConfig) -> Result<Option<String>, AiFailure> {
     let api_key = load_ai_api_key(&cfg.provider_preset, &cfg.base_url);
     if !cfg.enabled || (api_key.is_none() && !crate::credentials::local_ai(&cfg.base_url)) {
         return Err(AiFailure::not_set_up());

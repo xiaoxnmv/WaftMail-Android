@@ -13,6 +13,8 @@ import { NARROW_BREAKPOINT, useWaftmailStore, useWaftmailSelect } from "@/store/
 import { api } from "@/lib/tauri";
 import { folderPath } from "@/lib/mailboxOrganization";
 import type { Folder } from "@/types/mail";
+import { isLocalService } from "@/lib/triage";
+import { MobileChat } from "./MobileChat";
 import { ModalDialog } from "./ModalDialog";
 
 const icons = {
@@ -49,8 +51,12 @@ async function navigate(item: Shortcut) {
   if (target === "settings") return state.setSettingsOpen(true);
   if (target === "search") return state.setCommandOpen(true);
   if (target === "ai") {
-    if (state.activeDetail && state.selectedThreadId) window.dispatchEvent(new Event("waftmail:ai-reply"));
-    else state.setSettingsOpen(true, "ai");
+    const config = state.aiConfig;
+    if (!config?.enabled || !config.model.trim() || !config.baseUrl.trim() ||
+        (!config.hasApiKey && !isLocalService(config.baseUrl))) {
+      return state.setSettingsOpen(true, "ai");
+    }
+    useMobileUI.setState({ chat: true });
     return;
   }
   if (accountId && accountId !== state.activeAccountId) {
@@ -118,6 +124,7 @@ export function MobileSidebarLinks() {
 export function MobileNavigation() {
   const { bottom } = useMobileUI((s) => s.navigation);
   const editing = useMobileUI((s) => s.editing);
+  const chat = useMobileUI((s) => s.chat);
   const all = useMobileUI((s) => s.all);
   const collapsed = useWaftmailStore((s) => s.sidebarCollapsed);
   const toggle = useWaftmailStore((s) => s.toggleSidebar);
@@ -130,6 +137,7 @@ export function MobileNavigation() {
         <button type="button" data-tour="mobile-features" onClick={() => useMobileUI.setState({ all: true })}
           aria-label={uiText("全部功能")}><LayoutGrid size={20} /></button>
       </nav>
+      {chat && <MobileChat />}
       {editing && <NavigationEditor initial={editing} />}
       {all && (
         <ModalDialog open onOpenChange={() => useMobileUI.setState({ all: false })}

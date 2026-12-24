@@ -151,9 +151,10 @@ export function App() {
       });
     };
     const showDelivery = (result: Pick<SendResponse, "outcome" | "detail">) => {
-      if (result.outcome === "sent") toast.success(uiDiagnostic(result.detail));
-      else if (result.outcome === "uncertain") toast.warning(uiDiagnostic(result.detail));
-      else toast.error(uiDiagnostic(result.detail));
+      const options = isMobile ? { position: "top-center" as const, className: "delivery-pill" } : undefined;
+      if (result.outcome === "sent") toast.success(uiDiagnostic(result.detail), options);
+      else if (result.outcome === "uncertain") toast.warning(uiDiagnostic(result.detail), options);
+      else toast.error(uiDiagnostic(result.detail), options);
     };
     const delivery = api.onDelivery(showDelivery);
     const aiConfigChanged = api.onAiConfigChanged((cfg) => useWaftmailStore.getState().setAiConfig(cfg));
@@ -548,6 +549,7 @@ export function App() {
           <MailConfirmation />
           <Toaster
             position="bottom-right"
+            mobileOffset={isMobile ? { top: 12, left: 12, right: 12, bottom: 76 } : undefined}
             richColors
             closeButton
             toastOptions={{

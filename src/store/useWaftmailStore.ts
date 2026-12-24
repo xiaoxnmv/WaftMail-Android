@@ -1817,6 +1817,7 @@ export const useWaftmailStore = create<WaftmailState>((set, get) => ({
         }
         toast(uiText("邮件将在 {0} 秒后发出", Math.ceil(remaining / 1000)), {
           id: toastId,
+          ...(isMobile && { position: "top-center" as const, className: "delivery-pill" }),
           duration: Infinity,
           onDismiss: clearTimer,
           action: { label: uiText("撤销发送"), onClick: withdraw },

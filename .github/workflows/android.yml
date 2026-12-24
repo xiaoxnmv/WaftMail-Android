@@ -2,6 +2,8 @@ name: Android
 
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/android]
   pull_request:
     paths:
       - ".github/workflows/android.yml"

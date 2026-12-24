@@ -12,12 +12,61 @@ function hasOpenLayer() {
   );
 }
 
+type MailState = ReturnType<typeof useWaftmailStore.getState>;
+function page(s: MailState) {
+  const { activeAccountId, activeFolderId, activeFolderRole, viewMode, onlyUnread, hasAttachment, triageFilter } = s;
+  return { activeAccountId, activeFolderId, activeFolderRole, viewMode, onlyUnread, hasAttachment, triageFilter };
+}
+type Page = ReturnType<typeof page>;
+const history: Array<{ page: Page; thread: string | null }> = [];
+let returning = false;
+
+function root(s: MailState) {
+  return s.viewMode === "inbox" && s.activeFolderRole === "inbox" && !s.activeFolderId &&
+    !s.activeAccountId && !s.onlyUnread && !s.hasAttachment && !s.triageFilter;
+}
+
+function remember(next: MailState, prev: MailState) {
+  if (returning) return;
+  const from = page(prev);
+  if ((Object.keys(from) as (keyof Page)[]).every(key => from[key] === next[key])) return;
+  if (root(next)) history.length = 0;
+  else {
+    history.push({ page: from, thread: prev.selectedThreadId });
+    if (history.length > 32) history.shift();
+  }
+}
+
+async function previousPage() {
+  if (returning) return;
+  returning = true;
+  const s = useWaftmailStore.getState();
+  try {
+    let previous = history.pop();
+    while (previous?.page.activeAccountId && !s.accounts.some(a => a.id === previous?.page.activeAccountId)) {
+      previous = history.pop();
+    }
+    const target = previous?.page;
+    const account = target?.activeAccountId ?? null;
+    if (account !== s.activeAccountId) await s.selectAccount(account);
+    useWaftmailStore.setState({ onlyUnread: target?.onlyUnread ?? false,
+      hasAttachment: target?.hasAttachment ?? false, triageFilter: target?.triageFilter ?? null });
+    await s.selectFolder(target?.activeFolderRole ?? "inbox", target?.activeFolderId);
+    if (target && target.viewMode !== "inbox") s.setViewMode(target.viewMode);
+    if (previous?.thread && useWaftmailStore.getState().threads.some(t => t.id === previous?.thread)) {
+      await s.selectThread(previous.thread);
+    }
+  } finally {
+    returning = false;
+  }
+}
+
 function needsBack() {
   const s = useWaftmailStore.getState();
   const mobile = useMobileUI.getState();
-  return !!(mobile.draft || mobile.editing || mobile.all || useMailConfirmation.getState().current ||
+  return !!(mobile.chat || mobile.draft || mobile.editing || mobile.all || useMailConfirmation.getState().current ||
     s.addAccountOpen || s.commandOpen || s.settingsOpen || s.movePicker || s.selectedIds.length ||
-    s.selectedThreadId || s.viewMode !== "inbox" || useFirstRun.getState().phase === "tour" ||
+    s.selectedThreadId || !root(s) || useFirstRun.getState().phase === "tour" ||
     (s.viewportWidth < NARROW_BREAKPOINT && !s.sidebarCollapsed) || hasOpenLayer());
 }
 
@@ -31,6 +80,7 @@ function back() {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
     return;
   }
+  if (mobile.chat) return useMobileUI.setState({ chat: false });
   if (mobile.editing || mobile.all) return useMobileUI.setState({ editing: null, all: false });
   if (s.addAccountOpen) return s.setAddAccountOpen(false);
   if (s.settingsOpen) return s.setSettingsOpen(false);
@@ -43,11 +93,11 @@ function back() {
   }
   if (!s.sidebarCollapsed && s.viewportWidth < NARROW_BREAKPOINT) return s.toggleSidebar();
   if (s.selectedIds.length) return s.clearSelection();
-  if (s.viewMode === "flow") return s.setViewMode("inbox");
+  if (s.viewMode === "flow") return void previousPage();
   const preview = document.querySelector<HTMLElement>("[data-attachment-preview]");
   if (preview) return preview.click();
   if (s.selectedThreadId) return void s.selectThread(null);
-  if (s.viewMode === "todos") s.setViewMode("inbox");
+  if (!root(s)) void previousPage();
 }
 
 export function useMobileBack() {
@@ -64,32 +114,41 @@ export function useMobileBack() {
       if (needsBack()) listener ??= onBackButtonPress(back);
       else if (listener) remove();
     };
-    const cleanups = [useMobileUI.subscribe(update), useWaftmailStore.subscribe(update),
+    const cleanups = [useMobileUI.subscribe(update), useWaftmailStore.subscribe(remember), useWaftmailStore.subscribe(update),
       useMailConfirmation.subscribe(update), useFirstRun.subscribe(update)];
     // Radix portals can also open at the inbox root without a store change.
     const portals = isAndroid ? new MutationObserver(update) : undefined;
     portals?.observe(document.body, { childList: true });
     update();
     let start: Touch | null = null;
+    let direction = 1;
+    function cancel() { start = null; }
     function begin(event: TouchEvent) {
       const first = event.touches[0];
-      start = first && first.clientX < 32 && event.touches.length === 1 && !needsBack() ? first : null;
+      direction = first && first.clientX > window.innerWidth - 26 ? -1 : 1;
+      const edge = first && (first.clientX < 26 || direction === -1);
+      start = edge && event.touches.length === 1 && !event.defaultPrevented ? first : null;
     }
     function end(event: TouchEvent) {
       const touch = event.changedTouches[0];
       const s = useWaftmailStore.getState();
-      if (start && touch && touch.clientX - start.clientX > 60 &&
-          Math.abs(touch.clientY - start.clientY) < 42 && !needsBack() &&
-          s.viewportWidth < NARROW_BREAKPOINT && s.sidebarCollapsed) s.toggleSidebar();
-      start = null;
+      const origin = start;
+      cancel();
+      if (!origin || !touch || event.defaultPrevented ||
+          direction * (touch.clientX - origin.clientX) < 68 || Math.abs(touch.clientY - origin.clientY) > 42) return;
+      if (needsBack()) back();
+      else if (direction === 1 && s.viewportWidth < NARROW_BREAKPOINT && s.sidebarCollapsed) s.toggleSidebar();
     }
     window.addEventListener("touchstart", begin, { passive: true });
     window.addEventListener("touchend", end, { passive: true });
+    window.addEventListener("touchcancel", cancel);
     return () => {
       portals?.disconnect();
       cleanups.forEach((cleanup) => cleanup());
       window.removeEventListener("touchstart", begin);
       window.removeEventListener("touchend", end);
+      window.removeEventListener("touchcancel", cancel);
+      history.length = 0;
       remove();
     };
   }, []);

@@ -19,6 +19,10 @@ const server = createServer(async (request, response) => {
     if (Array.isArray(input.sources) && input.sources.length === 1) {
       calls.push("todos");
       result = { sources: [{ index: 0, items: [{ title: "Review the Waft fixture", dueOn: null }] }] };
+    } else if (input.question === "Follow up" && Array.isArray(input.history)) {
+      assert.deepEqual(input, { question: "Follow up", history: [["First", "Hello"]] });
+      calls.push("chat");
+      result = "Second answer";
     } else if (input.draftText) {
       calls.push("polish");
       result = { revisedSubject: null, revisedHtml: "<p>Shorter draft.</p>", changeSummary: "Shortened" };
@@ -28,7 +32,7 @@ const server = createServer(async (request, response) => {
     } else {
       throw Error("Unexpected model request");
     }
-    const content = JSON.stringify(result);
+    const content = typeof result === 'string' ? result : JSON.stringify(result);
     if (body.stream) {
       response.writeHead(200, { "content-type": "text/event-stream" });
       for (const part of content.match(/.{1,9}/g)) {
@@ -62,7 +66,7 @@ async function exerciseModel(baseUrl) {
       if (message) parts[index] = message.delta;
     });
     try {
-      const result = await invoke(name, { req, requestId: crypto.randomUUID(), onEvent: "__CHANNEL__:" + callback });
+      const result = await invoke(name, { ...(name === "ai_chat" ? req : { req }), requestId: crypto.randomUUID(), onEvent: "__CHANNEL__:" + callback });
       await new Promise(resolve => setTimeout(resolve, 150));
       return [result, parts.join("")];
     } catch (error) {
@@ -75,6 +79,8 @@ async function exerciseModel(baseUrl) {
   try {
     const configured = await invoke("save_ai_config", { req: synthetic });
     if (!configured.hasApiKey) throw Error("Could not retrieve test credential");
+    const [answer, chatStream] = await stream("ai_chat", { question: "Follow up", history: [["First", "Hello"]] });
+    if (answer !== "Second answer" || answer !== chatStream) throw Error("Inconsistent chat stream");
     const [reply, replyStream] = await stream("ai_generate_reply", {
       threadId: "demo-waftmail:th:th-roadmap", intent: "confirm", tone: "formal", customInstruction: "",
     });
@@ -121,7 +127,7 @@ try {
     await withWebView(async evaluate => {
       const outcome = await evaluate(exerciseModel, "http://127.0.0.1:" + server.address().port + "/v1");
       assert.deepEqual(outcome, { reply: true, polish: true, extracted: true, manual: true });
-      assert.deepEqual(calls, ["reply", "polish", "todos"]);
+      assert.deepEqual(calls, ["chat", "reply", "polish", "todos"]);
       console.log("PASS Android AI reply, polish, extracted and manual tasks (loopback model)");
     });
   } finally {

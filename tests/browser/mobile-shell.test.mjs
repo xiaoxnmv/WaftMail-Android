@@ -47,6 +47,38 @@ for (const engine of availableEngines()) {
       assert.equal(await read("document.querySelectorAll('.mobile-tabs button').length"), 5);
       assert.equal(await read("document.documentElement.scrollWidth <= innerWidth"), true);
       assert.equal(await read("Array.from(document.querySelectorAll('[data-mail-hover-actions] button')).some(b => b.offsetWidth > 0)"), false);
+      await click(".mobile-tabs button:nth-child(4)");
+      await until("!!document.querySelector('.waft-settings .mobile-settings-close')");
+      assert.ok(await read("document.querySelector('.mobile-settings-close').getBoundingClientRect().height >= 44"));
+      await click(".mobile-settings-close");
+      await until("!document.querySelector('.waft-settings')");
+      await read("fixture.configureChat();void 0");
+      await click(".mobile-tabs button:nth-child(4)");
+      await until("!!document.querySelector('.mobile-chat textarea')");
+      const ask = async question => {
+        await read("(() => {const box = document.querySelector('.mobile-chat textarea');" +
+          "Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, " +
+          JSON.stringify(question) + ");box.dispatchEvent(new Event('input', {bubbles:true}));})()");
+        await until("!!document.querySelector('.mobile-chat button[type=submit]:enabled')");
+        await click(".mobile-chat button[type=submit]");
+      };
+      await ask("one");
+      await until("document.querySelector('.chat-answer')?.textContent === 'Answer one'");
+      await ask("two");
+      await until("document.querySelectorAll('.chat-answer')[1]?.textContent === 'Answer one / two'");
+      await read("fixture.edgeBack();void 0");
+      await until("!document.querySelector('.mobile-chat')");
+      await read("fixture.navigate('sent');void 0");
+      await read("fixture.navigate('archive');void 0");
+      await read("fixture.edgeBack();void 0");
+      await until("fixture.folder() === 'sent'");
+      await read("fixture.edgeBack();void 0");
+      await until("fixture.folder() === 'inbox'");
+      await read("fixture.delivery();void 0");
+      await until("!!document.querySelector('[data-y-position=top][data-x-position=center] .delivery-pill')");
+      await until("(() => { const box = document.querySelector('.delivery-pill').getBoundingClientRect();" +
+        "return box.top >= 0 && box.top < 60 && Math.abs(box.x + box.width / 2 - innerWidth / 2) < 2; })()");
+      await read("fixture.dismissDelivery();void 0");
       await read("fixture.replayTour();void 0");
       await until("!!document.querySelector('[data-tour-card] [role=status]')");
       await until("document.querySelector('[data-tour-card]').getBoundingClientRect().bottom < document.querySelector('.mobile-bar').getBoundingClientRect().top");

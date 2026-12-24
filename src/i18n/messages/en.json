@@ -1339,6 +1339,7 @@
   "翻译所选文字": "Translate selection",
   "译文语言": "Translation language",
   "选中文字操作": "Selected text actions",
+  "仅发送你输入的对话，关闭窗口后清空。": "Only what you type here is sent. Closing this window clears the chat.",
   "问 AI": "Ask AI",
   "解释这段": "Explain this passage",
   "提炼要点": "Summarize key points",

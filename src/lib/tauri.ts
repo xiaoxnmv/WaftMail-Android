@@ -392,6 +392,8 @@ export const api = {
   /** The reply's text arrives through `onText` as it is written; the result is the whole reply. */
   aiGenerateReply: (req: AiReplyRequest, onText: (piece: string) => void) =>
     streamAi<AiReplyResponse>("ai_generate_reply", { req }, onText),
+  aiChat: (question: string, history: [string, string][], onText: (piece: string) => void) =>
+    streamAi<string>("ai_chat", { question, history }, onText),
   aiAskMailSelection: (
     text: string,
     question: string,

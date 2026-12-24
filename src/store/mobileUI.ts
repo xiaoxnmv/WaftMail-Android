@@ -18,8 +18,9 @@ export const useMobileUI = create<{
   draft: ComposeDraft | null;
   editing: Placement | null;
   all: boolean;
+  chat: boolean;
   navigation: Navigation;
-}>(() => ({ draft: null, editing: null, all: false, navigation: load() }));
+}>(() => ({ draft: null, editing: null, all: false, chat: false, navigation: load() }));
 
 // Android may discard WebView writes when the process ends. Restore from SQLite
 // before deciding whether to show the welcome screen. Import earlier WebView settings once.
