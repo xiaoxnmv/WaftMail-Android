@@ -193,6 +193,8 @@ struct NewInbox {
     since: Option<i64>,
     started_at: i64,
     pending: Mutex<PendingInbox>,
+    // Independent of desktop focus, sign-in notch routing and whether a local banner was consumed.
+    received: std::sync::atomic::AtomicBool,
     /// New sign-in letters, for the notch. A letter with a code is not in `pending` unless
     /// the notch hands it back; a letter with a link is in both.
     sign_in: Mutex<Vec<crate::sign_in::SignInMail>>,
@@ -426,7 +428,9 @@ impl Database {
             Ok(since) => {
                 // IMAP INTERNALDATE has one-second precision. Only first inserts count across the overlap.
                 let started_at = Utc::now().timestamp_millis().saturating_sub(1_000);
-                Some(Arc::new(NewInbox { since, started_at, pending: Mutex::default(), sign_in: Mutex::default() }))
+                Some(Arc::new(NewInbox {
+                    since, started_at, pending: Mutex::default(), sign_in: Mutex::default(), received: false.into(),
+                }))
             }
             Err(error) => {
                 tracing::warn!(%error, "could not read inbox notification checkpoint");
@@ -442,6 +446,13 @@ impl Database {
                 tracing::warn!(%error, "could not store inbox notification checkpoint");
             }
         }
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) fn has_inbox_arrivals(&self) -> bool {
+        self.new_inbox.as_ref().is_some_and(|round| {
+            round.received.load(std::sync::atomic::Ordering::Relaxed)
+        })
     }
 
     pub(crate) fn take_new_inbox_count(&self) -> usize {
@@ -505,6 +516,7 @@ impl Database {
     fn record_new_inbox(&self, arrival: Option<(i64, String)>, sign_in: Option<crate::sign_in::SignInMail>) {
         if let (Some(inbox), Some((date, id))) = (&self.new_inbox, arrival) {
             if inbox.since.is_some_and(|since| date >= since) {
+                inbox.received.store(true, std::sync::atomic::Ordering::Relaxed);
                 let mut announced = true;
                 let private = sign_in.is_some();
                 if let Some(mut mail) = sign_in {

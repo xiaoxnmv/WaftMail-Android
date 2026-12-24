@@ -630,15 +630,26 @@ async fn sync_locked(app: &AppHandle, db: &Database, account_id: &str) -> Result
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(1500));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut notified = false;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let mut relay = Some(account.email.as_str());
+    let mut announce = || {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        if db.has_inbox_arrivals() {
+            if let Some(email) = relay.take() {
+                super::push::notify(email);
+            }
+        }
+        crate::sign_in_notch::present(app, db);
+        if !notified {
+            notified = crate::mail_notifications::announce(app, db);
+        }
+    };
     let res = loop {
         tokio::select! {
             done = &mut work => break done,
             _ = tick.tick() => {
                 emit_data_changes(app, db);
-                crate::sign_in_notch::present(app, db);
-                if !notified {
-                    notified = crate::mail_notifications::announce(app, db);
-                }
+                announce();
             }
         }
     }
@@ -681,10 +692,7 @@ async fn sync_locked(app: &AppHandle, db: &Database, account_id: &str) -> Result
     };
     // Publish unannounced commits even if the provider failed partway through the sync.
     emit_data_changes(app, db);
-    crate::sign_in_notch::present(app, db);
-    if !notified {
-        crate::mail_notifications::announce(app, db);
-    }
+    announce();
     // New inbox mail is handed to the decision model, if the user has one turned on.
     crate::decision::schedule(app, db);
     if result.as_ref().is_ok_and(|count| *count > 0) {

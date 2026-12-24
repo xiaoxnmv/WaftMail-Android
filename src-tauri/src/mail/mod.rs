@@ -8,6 +8,8 @@ pub mod imap;
 pub(crate) mod mime;
 pub mod oauth;
 pub(crate) mod pop3;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod push;
 pub mod smtp;
 pub mod sync;
 pub(crate) mod tls;

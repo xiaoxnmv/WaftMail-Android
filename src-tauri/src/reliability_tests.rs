@@ -933,6 +933,8 @@ async fn inbox_notification_checkpoint_survives_folder_errors_restarts_and_retri
         assert_eq!(db.get_account(&account).unwrap().unwrap().last_synced_at.is_some(), !broken_folder);
         assert_eq!(tracked.list_threads(Some(&account), "inbox", None, false, false, 10, None).unwrap().len(), messages);
         assert_eq!(tracked.take_new_inbox_count(), expected);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        assert_eq!(tracked.has_inbox_arrivals(), expected != 0);
         assert_eq!(tracked.take_new_inbox_count(), 0);
     }
     std::fs::remove_dir_all(directory).unwrap();
