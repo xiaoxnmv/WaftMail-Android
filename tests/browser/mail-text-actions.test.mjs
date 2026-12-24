@@ -75,6 +75,11 @@ for (const engine of availableEngines()) {
         "const point=(rect,x)=>[bounds.left+x,bounds.top+(rect.top+rect.bottom)/2];" +
         "return [point(rects[0],rects[0].left+0.5),point(rects.at(-1),rects.at(-1).right+0.5)];})()");
       const dragPassage = async () => {
+        // Windows WebKit can reflow the reader after the first pointer enters the iframe.
+        // Hit the passage again at its rendered position before starting the drag.
+        const [[x, y]] = await passagePoints();
+        await page.pointer("move", x, y, "none", 0);
+        await delay(180);
         const [[startX, startY], [endX, endY]] = await passagePoints();
         await page.pointer("move", startX, startY, "none", 0);
         await page.pointer("down", startX, startY, "left", 1);
@@ -319,6 +324,8 @@ for (const engine of availableEngines()) {
         assert.deepEqual(reopenedDrafts[0].to, ["maya@example.test"]);
         await until("document.body.innerText.includes('已撤销发送，返回草稿编辑')");
         await run("clearToasts");
+        // Sonner keeps the exiting toast in the DOM during its dismissal animation.
+        await until("!document.querySelector('[data-sonner-toast]')");
         await run("queued", "draft:claimed", 3000);
         await until(canUndo);
         await click(notice + " button", "撤销发送");

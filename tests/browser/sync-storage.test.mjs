@@ -44,6 +44,9 @@ for (const engine of availableEngines()) {
       await read("fixture.click('确认清理'); void 0");
       await until("fixture.cleanupCalls().length===1");
       assert.deepEqual(await read("fixture.cleanupCalls()"), [{ accountId: "gmail-test", olderBodies: false }]);
+      // The mock records the call before Settings refreshes the counts and re-enables cleanup.
+      await until("!document.body.textContent.includes('448.0 KB') && " +
+        "[...document.querySelectorAll('button:enabled')].some(b => b.textContent.trim()==='清理旧邮件正文')");
       await read("fixture.click('清理旧邮件正文'); void 0");
       await until("document.body.textContent.includes('保留邮件列表和主题搜索')");
       await read("fixture.click('取消'); void 0");

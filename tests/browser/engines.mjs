@@ -67,7 +67,8 @@ export function findChromium() {
 
 export function findWebKit() {
   if (process.env.WAFT_TEST_WEBKIT) return process.env.WAFT_TEST_WEBKIT;
-  return firstExisting(cachedBuilds("webkit").map((dir) => path.join(dir, "pw_run.sh")));
+  const launcher = process.platform === "win32" ? "Playwright.exe" : "pw_run.sh";
+  return firstExisting(cachedBuilds("webkit").map((dir) => path.join(dir, launcher)));
 }
 
 function scratchDir(label) {
@@ -352,6 +353,11 @@ export async function launchWebKit(script) {
       };
       // This build applies a time zone only to a page whose scripts have not started yet.
       if (timeZone) await sendToPage("Page.setTimeZone", { timeZone });
+      // Windows headless WebKit otherwise records activeElement without matching :focus.
+      // Use the same page activation that Playwright applies before handling keyboard input.
+      if (process.platform === "win32") {
+        await send("Emulation.setActiveAndFocused", { active: true }, { pageProxyId });
+      }
       if (isPaused) await send("Target.resume", { targetId }, { pageProxyId });
 
       return {
@@ -393,7 +399,7 @@ export function availableEngines() {
       name: "WebKit",
       path: webkit,
       launch: () => launchWebKit(webkit),
-      missing: "no Playwright WebKit build found (set WAFT_TEST_WEBKIT to its pw_run.sh)",
+      missing: "no Playwright WebKit build found (set WAFT_TEST_WEBKIT to its launcher)",
     },
     {
       name: "Chromium",
