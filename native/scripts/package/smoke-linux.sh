@@ -41,7 +41,8 @@ if [ -z "${WAFT_X11_SESSION:-}" ]; then
   binary=$(grep -E '^/usr/bin/[^/]+$' <<< "$installed_files")
   [ -x "$binary" ] || fail "no binary installed"
   desktop=$(grep -E '^/usr/share/applications/.*\.desktop$' <<< "$installed_files")
-  grep -qx "Exec=$(basename "$binary")" "$desktop" || fail "the desktop entry does not start $(basename "$binary")"
+  grep -qE "^Exec=$(basename "$binary")( %[uUfF])?$" "$desktop" || fail "the desktop entry does not start $(basename "$binary")"
+  grep -qx 'MimeType=x-scheme-handler/mailto;' "$desktop" || fail "the desktop entry does not declare mailto support"
   grep -qx 'StartupWMClass=app.waft.native' "$desktop" || fail "the desktop entry's StartupWMClass is not the window's app id"
   if command -v desktop-file-validate > /dev/null; then desktop-file-validate "$desktop"; fi
   grep -q '^/usr/share/icons/hicolor/.*/apps/.*\.png$' <<< "$installed_files" || fail "no icons installed"

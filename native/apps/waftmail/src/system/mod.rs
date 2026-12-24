@@ -11,6 +11,7 @@
 //! [`SystemEvent`] and is handled on GPUI's thread.
 
 pub mod autostart;
+pub mod default_mail;
 pub mod demo;
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -26,7 +27,7 @@ pub mod window;
 /// The title bar and frame in the window's colours on Windows (windows_appearance.rs).
 pub mod windows_appearance;
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use futures::channel::mpsc::{unbounded, UnboundedSender};
 use futures::StreamExt;
@@ -47,6 +48,8 @@ pub enum SystemEvent {
     OpenNewestUnread,
     /// 写新邮件 in the menu bar item's menu.
     Compose,
+    /// Open a compose window prefilled from a `mailto:` URL.
+    OpenMailto(String),
     /// 退出 Waft in the tray's or the menu bar item's menu.
     Quit,
     /// New mail the mail code would notify about (`waftmail://new-mail`).
@@ -63,17 +66,43 @@ pub enum SystemEvent {
     Permission(notify::Permission),
     /// Whether macOS shows the count on the Dock icon was read.
     BadgeState(notify::BadgeState),
+    /// The system default `mailto:` handler state was read.
+    DefaultMailState(default_mail::DefaultMailState),
     /// An agent's `draft open` came while there was no main window (release.rs).
     AgentDraft,
 }
 
 static EVENTS: OnceLock<UnboundedSender<SystemEvent>> = OnceLock::new();
+static PENDING_OPEN_URLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Hands `event` to the main thread, from any thread.
 pub fn send(event: SystemEvent) {
     if let Some(events) = EVENTS.get() {
         let _ = events.unbounded_send(event);
     }
+}
+
+/// Enqueues a `mailto:` URL from `on_open_urls` or cold-start CLI args, buffering until
+/// [`start`] initializes the event channel.
+pub fn enqueue_open_url(url: String) {
+    if !crate::compose::mailto::is_mailto_url(&url) {
+        return;
+    }
+    if !crate::compose::mailto::is_valid_mailto_url(&url) {
+        eprintln!("[waftmail-native] ignoring oversized mailto URL ({} bytes)", url.trim().len());
+        return;
+    }
+    let mut pending = PENDING_OPEN_URLS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(events) = EVENTS.get() {
+        let _ = events.unbounded_send(SystemEvent::OpenMailto(url));
+    } else {
+        pending.push(url);
+    }
+}
+
+/// Returns true when at least one `mailto:` URL is buffered before [`start`].
+pub fn has_pending_open_urls() -> bool {
+    !PENDING_OPEN_URLS.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
 }
 
 /// The main window: its GPUI handle and, on macOS, its `NSView`.
@@ -101,6 +130,10 @@ pub struct System {
     pub permission: Option<notify::Permission>,
     /// Whether macOS shows the count on the Dock icon, as last read, for Settings.
     pub badge_state: Option<notify::BadgeState>,
+    /// Whether Waft is registered / set as the default `mailto:` handler, for Settings.
+    pub default_mail: Option<default_mail::DefaultMailState>,
+    /// Target executable and identity used for default `mailto:` registration.
+    pub default_mail_target: Option<default_mail::Target>,
     /// A state shown whatever the system says (`--demo system-settings-notify-…`).
     pub permission_pinned: bool,
     /// Whether a Waft window is in front, as a test says it is (notify.rs `waft_in_front`);
@@ -113,6 +146,8 @@ pub struct System {
     /// The hidden main window was let go (release.rs); the app runs on without a window
     /// until something asks for it.
     pub released: bool,
+    /// `mailto:` URLs received before the main window is attached.
+    pending_mailto: Vec<String>,
     _subscription: Option<waftmail_core::Subscription>,
 }
 
@@ -122,7 +157,13 @@ impl Global for System {}
 /// menu bar item or tray icon, launching at login. Call once, before the main window opens.
 pub fn start(cx: &mut App, core: Option<Core>) {
     let (sender, mut receiver) = unbounded();
-    let _ = EVENTS.set(sender);
+    {
+        let mut pending = PENDING_OPEN_URLS.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = EVENTS.set(sender);
+        for url in pending.drain(..) {
+            send(SystemEvent::OpenMailto(url));
+        }
+    }
     let settings = core.as_ref().and_then(|c| c.settings().ok()).unwrap_or_default();
     // The mail code's events, from whichever thread emits them.
     let subscription = core.as_ref().map(|core| {
@@ -145,12 +186,15 @@ pub fn start(cx: &mut App, core: Option<Core>) {
         menu_bar_room: None,
         permission: None,
         badge_state: None,
+        default_mail: None,
+        default_mail_target: default_mail::Target::for_run(data_dir.as_deref()),
         permission_pinned: false,
         front: None,
         front_window: None,
         notifier: notify::system_notifier(),
         autostart: autostart::Backend::for_run(data_dir.as_deref()),
         released: false,
+        pending_mailto: Vec::new(),
         _subscription: subscription,
     });
     menu::install(cx);
@@ -228,6 +272,34 @@ fn handle(event: SystemEvent, cx: &mut App) {
                 }
             });
         }
+        SystemEvent::OpenMailto(url) => {
+            if !crate::compose::mailto::is_valid_mailto_url(&url) {
+                return;
+            }
+            if crate::app::lock::locked(cx) {
+                if let Some(main) = main_window(cx) {
+                    let _ = main.handle.update(cx, |app, window, cx| app.compose_mailto_from_system(&url, window, cx));
+                } else if let Some(system) = system_mut(cx) {
+                    system.pending_mailto.push(url);
+                }
+                show_main(cx);
+                return;
+            }
+            shell::window_shown(cx);
+            let released = cx.try_global::<System>().is_some_and(|s| s.released);
+            if main_window(cx).is_none() && !released {
+                if let Some(system) = system_mut(cx) {
+                    system.pending_mailto.push(url);
+                }
+                return;
+            }
+            release::open(release::Then::StayHidden, cx);
+            release::when_built(cx, move |cx| {
+                if let Some(main) = main_window(cx) {
+                    let _ = main.handle.update(cx, |app, window, cx| app.compose_mailto_from_system(&url, window, cx));
+                }
+            });
+        }
         SystemEvent::Quit => quit(cx),
         SystemEvent::NewMail(news) => notify::announce(news, cx),
         // A sign-in code is mail: it stays out of sight while the app is locked.
@@ -253,6 +325,7 @@ fn handle(event: SystemEvent, cx: &mut App) {
         SystemEvent::ItemMoved => shell::check_item_place(cx),
         SystemEvent::Permission(state) => notify::set_permission(state, cx),
         SystemEvent::BadgeState(state) => notify::set_badge_state(state, cx),
+        SystemEvent::DefaultMailState(state) => default_mail::set_state(state, cx),
         SystemEvent::AgentDraft => release::open_agent_drafts(cx),
     }
 }
@@ -294,6 +367,10 @@ pub fn attach_main_window(window: &mut Window, view: &Entity<WaftApp>, cx: &mut 
     window.on_window_should_close(cx, |window, cx| window::should_close_main(window, cx));
     window::keep_frame(window, view, cx);
     notify::follow_activation(window, view, cx);
+    let pending = system_mut(cx).map(|s| std::mem::take(&mut s.pending_mailto)).unwrap_or_default();
+    for url in pending {
+        let _ = view.update(cx, |app, cx| app.compose_mailto_from_system(&url, window, cx));
+    }
 }
 
 /// 退出 Waft (the menu bar item's and the tray's menus, ⌘Q, the app menu): each compose

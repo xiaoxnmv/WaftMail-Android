@@ -572,7 +572,10 @@ impl WaftApp {
                     )),
                     Some(self.toggle_row("launch-at-login", "开机自动启动", Some("登录系统时自动启动 Waft"), v.launch_at_login, |a, on, cx| a.change_setting(Change::LaunchAtLogin(on), cx), cx)),
                     Some(self.toggle_row("start-minimized", "启动时最小化到后台", Some(minimized_text), v.start_minimized, |a, on, cx| a.change_setting(Change::StartMinimized(on), cx), cx)),
-                ],
+                ]
+                .into_iter()
+                .chain(self.default_mail_row(window, cx).map(Some))
+                .collect(),
             ),
             // 网络代理 (settings/proxy.rs).
             self.proxy_card(measuring, window, cx),

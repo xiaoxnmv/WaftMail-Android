@@ -1640,5 +1640,18 @@
   "使用“通用”里的网络代理设置，现在是：{0}": "Uses the network proxy set in General, now: {0}",
   "每个邮箱可以在“账号”里单独选择网络连接，例如公司邮箱直接连接，其他邮箱走代理。": "Each mailbox can have its own network choice in Accounts: a company mailbox connected directly, say, and the others through a proxy.",
   "每个邮箱都单独设置了网络连接，没有使用这里的设置": "Every mailbox has its own network choice, so none uses this one",
-  "你为部分邮箱设置了网络代理，它们的邮件会经过它。": "You set a network proxy for some mailboxes: their mail goes through it."
+  "你为部分邮箱设置了网络代理，它们的邮件会经过它。": "You set a network proxy for some mailboxes: their mail goes through it.",
+  "默认邮件应用": "Default email app",
+  "已设为默认": "Set as default",
+  "未设为默认": "Not set as default",
+  "无法读取默认邮件应用状态": "Couldn’t read default email app status",
+  "当前环境不支持设置默认邮件应用": "Setting the default email app isn’t supported in this environment",
+  "设为默认": "Set as default",
+  "前往默认应用": "Open Default Apps",
+  "取消注册": "Unregister",
+  "请在系统默认应用设置中将 mailto: 切换为 Waft": "Switch mailto: to Waft in system Default Apps settings",
+  "无法打开系统默认应用设置，请在系统设置中手动选择 Waft。": "Couldn’t open system Default Apps settings. Choose Waft in system settings.",
+  "已移除注册信息；若当前仍为默认应用，请在系统默认应用设置中切换为其他邮件应用。": "Registration removed. If Waft is still the default, choose another email app in system Default Apps settings.",
+  "已移除默认邮件应用注册信息": "Default email app registration removed",
+  "无法更新默认邮件应用设置，请稍后重试。": "Couldn’t update default email app settings. Try again later."
 }

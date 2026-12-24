@@ -1,7 +1,8 @@
 [Desktop Entry]
 Categories=Network;Email;
 Comment=Waft mail
-Exec={{exec}}{{exec_arg}}
+Exec={{exec}} %u
+MimeType=x-scheme-handler/mailto;
 StartupWMClass=__WAFT_IDENTIFIER__
 Icon={{icon}}
 Name={{name}}

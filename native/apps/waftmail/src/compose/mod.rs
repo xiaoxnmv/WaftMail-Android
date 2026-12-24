@@ -21,6 +21,7 @@ use crate::i18n::Lang;
 mod checks;
 pub(crate) mod exact;
 pub(crate) mod input;
+pub mod mailto;
 mod purify;
 mod quote_view;
 pub(crate) mod reply;

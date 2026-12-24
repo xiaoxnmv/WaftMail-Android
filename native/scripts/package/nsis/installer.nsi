@@ -501,6 +501,16 @@ Section Install
     WriteRegStr SHCTX "${UNINSTKEY}" "HelpLink" "${HOMEPAGE}"
   !endif
 
+  ; Register Waft in Windows Default Apps as an available mailto: handler without hijacking the current default
+  WriteRegStr SHCTX "Software\Classes\${BUNDLEID}.mailto" "" "URL:MailTo Protocol"
+  WriteRegStr SHCTX "Software\Classes\${BUNDLEID}.mailto" "URL Protocol" ""
+  WriteRegStr SHCTX "Software\Classes\${BUNDLEID}.mailto\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+  WriteRegStr SHCTX "Software\Classes\${BUNDLEID}.mailto\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+  WriteRegStr SHCTX "Software\${MANUFACTURER}\${PRODUCTNAME}\Capabilities" "ApplicationName" "${PRODUCTNAME}"
+  WriteRegStr SHCTX "Software\${MANUFACTURER}\${PRODUCTNAME}\Capabilities" "ApplicationDescription" "${PRODUCTNAME}"
+  WriteRegStr SHCTX "Software\${MANUFACTURER}\${PRODUCTNAME}\Capabilities\URLAssociations" "mailto" "${BUNDLEID}.mailto"
+  WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "Software\${MANUFACTURER}\${PRODUCTNAME}\Capabilities"
+
   ; Create start menu shortcut
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut
@@ -646,6 +656,13 @@ Section Uninstall
       !insertmacro UnpinShortcut "$DESKTOP\${PRODUCTNAME}.lnk"
       Delete "$DESKTOP\${PRODUCTNAME}.lnk"
     ${EndIf}
+
+    ; Remove Windows Default Apps mailto: registration
+    DeleteRegValue SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}"
+    DeleteRegKey SHCTX "Software\${MANUFACTURER}\${PRODUCTNAME}\Capabilities"
+    DeleteRegKey /ifempty SHCTX "Software\${MANUFACTURER}\${PRODUCTNAME}"
+    DeleteRegKey /ifempty SHCTX "Software\${MANUFACTURER}"
+    DeleteRegKey SHCTX "Software\Classes\${BUNDLEID}.mailto"
   ${EndIf}
 
   ; Remove registry information for add/remove programs

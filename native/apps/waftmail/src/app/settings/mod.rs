@@ -29,6 +29,8 @@ pub mod field;
 pub(crate) mod nav_pill;
 /// `NotificationPermissionRow` (src/system/notify.rs reads the state).
 pub(crate) mod notification_row;
+/// Default mail app (`mailto:`) row (src/system/default_mail.rs).
+pub(crate) mod default_mail_row;
 /// 界面语言, 文字大小 and 快捷键方案 end to end (tests/settings_prefs_e2e.rs).
 mod prefs_e2e;
 /// 网络代理 on 通用.
@@ -360,6 +362,7 @@ impl WaftApp {
         }
         if self.settings.page == Page::General {
             self.mount_proxy_card(window, cx);
+            crate::system::default_mail::refresh(cx);
         } else {
             self.unmount_proxy_card();
         }

@@ -1640,5 +1640,18 @@
   "使用“通用”里的网络代理设置，现在是：{0}": "Suit le proxy réseau choisi dans Général, actuellement : {0}",
   "每个邮箱可以在“账号”里单独选择网络连接，例如公司邮箱直接连接，其他邮箱走代理。": "Chaque boîte peut avoir sa propre connexion réseau dans Comptes : par exemple, celle de l’entreprise en direct et les autres par un proxy.",
   "每个邮箱都单独设置了网络连接，没有使用这里的设置": "Chaque boîte a sa propre connexion réseau ; aucune n’utilise ce réglage",
-  "你为部分邮箱设置了网络代理，它们的邮件会经过它。": "Vous avez défini un proxy réseau pour certaines boîtes : leur courrier passe par lui."
+  "你为部分邮箱设置了网络代理，它们的邮件会经过它。": "Vous avez défini un proxy réseau pour certaines boîtes : leur courrier passe par lui.",
+  "默认邮件应用": "App de messagerie par défaut",
+  "已设为默认": "Défini par défaut",
+  "未设为默认": "Non défini par défaut",
+  "无法读取默认邮件应用状态": "Impossible de lire l’état de l’app de messagerie par défaut",
+  "当前环境不支持设置默认邮件应用": "La définition de l’app de messagerie par défaut n’est pas prise en charge dans cet environnement",
+  "设为默认": "Définir par défaut",
+  "前往默认应用": "Ouvrir les apps par défaut",
+  "取消注册": "Supprimer l’enregistrement",
+  "请在系统默认应用设置中将 mailto: 切换为 Waft": "Sélectionnez Waft pour mailto: dans les réglages des apps par défaut",
+  "无法打开系统默认应用设置，请在系统设置中手动选择 Waft。": "Impossible d’ouvrir les réglages des apps par défaut. Choisissez Waft dans les réglages système.",
+  "已移除注册信息；若当前仍为默认应用，请在系统默认应用设置中切换为其他邮件应用。": "Enregistrement supprimé. Si Waft reste l’app par défaut, choisissez une autre app de messagerie dans les réglages système.",
+  "已移除默认邮件应用注册信息": "Enregistrement de l’app de messagerie par défaut supprimé",
+  "无法更新默认邮件应用设置，请稍后重试。": "Impossible de mettre à jour les réglages de l’app de messagerie par défaut. Réessayez plus tard."
 }

@@ -1640,5 +1640,18 @@
   "使用“通用”里的网络代理设置，现在是：{0}": "Usa el proxy de red elegido en General, ahora: {0}",
   "每个邮箱可以在“账号”里单独选择网络连接，例如公司邮箱直接连接，其他邮箱走代理。": "Cada buzón puede tener su propia conexión de red en Cuentas: por ejemplo, el de la empresa directo y los demás por un proxy.",
   "每个邮箱都单独设置了网络连接，没有使用这里的设置": "Todos los buzones tienen su propia conexión de red, así que ninguno usa este ajuste",
-  "你为部分邮箱设置了网络代理，它们的邮件会经过它。": "Has configurado un proxy de red para algunos buzones: su correo pasa por él."
+  "你为部分邮箱设置了网络代理，它们的邮件会经过它。": "Has configurado un proxy de red para algunos buzones: su correo pasa por él.",
+  "默认邮件应用": "App de correo predeterminada",
+  "已设为默认": "Establecida como predeterminada",
+  "未设为默认": "No es la predeterminada",
+  "无法读取默认邮件应用状态": "No se ha podido leer el estado de la app de correo predeterminada",
+  "当前环境不支持设置默认邮件应用": "Este entorno no admite configurar la app de correo predeterminada",
+  "设为默认": "Establecer como predeterminada",
+  "前往默认应用": "Abrir apps predeterminadas",
+  "取消注册": "Eliminar registro",
+  "请在系统默认应用设置中将 mailto: 切换为 Waft": "Cambia mailto: a Waft en los ajustes de apps predeterminadas del sistema",
+  "无法打开系统默认应用设置，请在系统设置中手动选择 Waft。": "No se han podido abrir los ajustes de apps predeterminadas. Elige Waft en los ajustes del sistema.",
+  "已移除注册信息；若当前仍为默认应用，请在系统默认应用设置中切换为其他邮件应用。": "Registro eliminado. Si Waft sigue siendo la app predeterminada, elige otra app de correo en los ajustes del sistema.",
+  "已移除默认邮件应用注册信息": "Se ha eliminado el registro de la app de correo predeterminada",
+  "无法更新默认邮件应用设置，请稍后重试。": "No se han podido actualizar los ajustes de la app de correo predeterminada. Inténtalo más tarde."
 }

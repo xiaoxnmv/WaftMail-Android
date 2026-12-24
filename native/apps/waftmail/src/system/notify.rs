@@ -278,13 +278,16 @@ pub fn open_settings(cx: &App) -> Result<(), String> {
     }
 }
 
-/// The permission is read again each time the main window comes to the front.
+/// The permission and default mail status are read again each time the main window comes to
+/// the front.
 pub fn follow_activation(window: &mut Window, view: &Entity<WaftApp>, cx: &mut App) {
     refresh_permission(cx);
+    super::default_mail::refresh(cx);
     view.update(cx, |_, cx| {
         cx.observe_window_activation(window, |_, window, cx| {
             if window.is_window_active() {
                 refresh_permission(cx);
+                super::default_mail::refresh(cx);
                 super::shell::check_room(cx);
             }
         })

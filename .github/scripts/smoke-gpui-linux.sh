@@ -41,7 +41,7 @@ if [[ -z ${WAFT_X11_SESSION:-} ]]; then
   binary=$(dpkg-query -L waft | grep -E '^/usr/bin/[^/]+$')
   desktop=$(dpkg-query -L waft | grep -E '^/usr/share/applications/.*\.desktop$')
   [[ -x "$binary" && $(basename "$binary") == Waft ]] || fail "Missing Waft executable."
-  grep -Fxq 'Exec=Waft' "$desktop"
+  grep -Eq '^Exec=Waft( %[uUfF])?$' "$desktop"
   grep -Fxq "StartupWMClass=$identifier" "$desktop"
   desktop-file-validate "$desktop"
   dpkg-query -L waft | grep -E '^/usr/share/icons/hicolor/.*/apps/.*\.png$' >/dev/null

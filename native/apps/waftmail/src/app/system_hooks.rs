@@ -33,6 +33,21 @@ impl WaftApp {
         self.run_compose_action(ComposeAction::New, window, cx);
     }
 
+    /// Opens a compose window prefilled from a `mailto:` URL.
+    pub(crate) fn compose_mailto_from_system(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::compose::mailto::is_valid_mailto_url(url) {
+            return;
+        }
+        if super::lock::locked(cx) {
+            self.lock.pending_mailto = Some(url.to_owned());
+            return;
+        }
+        if let Some(partial) = crate::compose::mailto::parse_mailto(url) {
+            self.open_compose(partial, None, window, cx);
+            cx.activate(true);
+        }
+    }
+
     /// The open conversation (the notification demo checks it).
     pub(crate) fn selected_conversation(&self) -> Option<String> {
         self.selected.clone()

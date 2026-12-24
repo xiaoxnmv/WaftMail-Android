@@ -218,6 +218,8 @@ pub(crate) struct LockState {
     pub(crate) dialog: Option<Dialog>,
     /// A notification clicked while locked: its conversation opens once the window is.
     pub(crate) pending_conversation: Option<String>,
+    /// A `mailto:` link opened while locked: its compose window opens once the window is.
+    pub(crate) pending_mailto: Option<String>,
 }
 
 fn password_input(placeholder: String, t: &Theme, window: &mut Window, cx: &mut Context<WaftApp>) -> Entity<TextInput> {
@@ -320,6 +322,9 @@ impl WaftApp {
             if let Some(id) = self.lock.pending_conversation.take() {
                 self.show_conversation(&id, window, cx);
             }
+            if let Some(url) = self.lock.pending_mailto.take() {
+                self.compose_mailto_from_system(&url, window, cx);
+            }
             cx.refresh_windows();
             return;
         }
@@ -380,6 +385,7 @@ impl WaftApp {
                         lock.retry_at = None;
                         app.lock.screen = None;
                         app.lock.pending_conversation = None;
+                        app.lock.pending_mailto = None;
                         window.focus(&app.focus, cx);
                         app.refresh_mailbox(None, window, cx);
                         app.toast(ToastKind::Success, lang.t("已移除本机的邮箱，应用锁已关闭"), None, cx);

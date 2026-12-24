@@ -38,7 +38,7 @@
 // A Windows GUI app, as the desktop's src-tauri/src/main.rs is: without this, Windows gives each
 // launch a console window that ends the app when closed (issue #110). Output a test or script
 // redirects still arrives; scripts/ci/check-release-binary.sh checks the subsystem.
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod app;
 mod body_cache;
@@ -129,6 +129,7 @@ fn open_data_dir(
     web_storage: Option<&std::path::Path>,
     own: bool,
     minimized: bool,
+    mailto: Option<&str>,
 ) -> anyhow::Result<Option<OpenedMailbox>> {
     // `own`: this build's own location with no `--data-dir` (identity.rs), which for the
     // production identity is the desktop's data directory on purpose.
@@ -146,7 +147,7 @@ fn open_data_dir(
     refuse(&dir)?;
     // The core recovers the outbox on open. A second process must not recover
     // deliveries that are still in progress in the first process.
-    let (lock, instance) = match single_instance::claim(&dir, minimized).map_err(startup::locate_failure)? {
+    let (lock, instance) = match single_instance::claim(&dir, minimized, mailto).map_err(startup::locate_failure)? {
         Claim::First { lock, instance } => (lock, instance),
         Claim::Handed => return Ok(None),
         Claim::Busy => anyhow::bail!("another Waft process still owns the data directory and did not acknowledge the launch"),
@@ -267,6 +268,7 @@ fn main() {
     let mut keychain = false;
     // `--minimized` / `--hidden`: start in the background (the desktop's flags).
     let mut minimized = false;
+    let mut mailto: Option<String> = None;
     let mut sized = false;
     #[cfg(feature = "ui-snapshot")]
     let (mut snapshot, mut scale): (Option<PathBuf>, f32) = (None, 1.0);
@@ -311,6 +313,11 @@ fn main() {
             "--snapshot" => snapshot = args.next().map(PathBuf::from),
             #[cfg(feature = "ui-snapshot")]
             "--scale" => scale = args.next().and_then(|s| s.parse().ok()).unwrap_or(1.0),
+            other if compose::mailto::is_mailto_url(other) => {
+                if mailto.is_none() {
+                    mailto = Some(other.to_owned());
+                }
+            }
             other => eprintln!("ignoring argument {other}"),
         }
     }
@@ -341,7 +348,7 @@ fn main() {
             app::list_perf_phase("arguments read, single instance claimed");
             sample_mailbox().map(|mailbox| Some(OpenedMailbox { mailbox, lock: None, instance: None }))
         }
-        Some(dir) => open_data_dir(dir, seed, seed_large, web_storage.as_deref(), location.is_some(), minimized),
+        Some(dir) => open_data_dir(dir, seed, seed_large, web_storage.as_deref(), location.is_some(), minimized, mailto.as_deref()),
     };
     // Keep the lock on this stack across application.run, outside its startup closure.
     let OpenedMailbox { mailbox, lock: _instance_lock, instance } = match loaded {
@@ -412,6 +419,14 @@ fn main() {
     let application = application().with_assets(Assets);
     // The Dock icon clicked with no window on screen brings the main window back.
     application.on_reopen(system::show_main);
+    application.on_open_urls(|urls| {
+        for url in urls {
+            system::enqueue_open_url(url);
+        }
+    });
+    if let Some(url) = mailto {
+        system::enqueue_open_url(url);
+    }
     application.run(move |cx: &mut App| {
         app::list_perf_phase("application running");
         cx.bind_keys([
@@ -460,6 +475,7 @@ fn main() {
         // Quitting saves the open compose windows' drafts first (src/system/mod.rs).
         cx.on_action(|_: &Quit, cx| system::quit(cx));
         let core = mailbox.core.clone();
+        let startup_mailto = system::has_pending_open_urls();
         system::start(cx, core.clone());
         // 应用锁: with a password set, the first window opens locked (app/lock.rs).
         app::lock::start(core.as_ref(), cx);
@@ -467,8 +483,15 @@ fn main() {
             instance.listen();
         }
         // In the background from the start, as asked on the command line or in Settings (a
-        // demo run only follows the command line).
-        let hidden = if demo.is_some() { minimized } else { system::starts_hidden(minimized, core.as_ref()) };
+        // demo run only follows the command line). An explicit `mailto:` launch overrides it so
+        // the user can write immediately (or unlock first) without hidden/shown races.
+        let hidden = if startup_mailto {
+            false
+        } else if demo.is_some() {
+            minimized
+        } else {
+            system::starts_hidden(minimized, core.as_ref())
+        };
         // How the main window is built: now, and again when it was let go in the background
         // and is asked for (src/system/release.rs). Out of sight unless `show`; at `at`, or
         // where it was last time unless --size asks for a size.
