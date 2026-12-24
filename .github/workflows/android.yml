@@ -1,0 +1,90 @@
+name: Android
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/android.yml"
+      - "src/**"
+      - "src-tauri/**"
+      - "tests/android/**"
+      - "tests/browser/mobile-shell*"
+      - "tests/browser/engines.mjs"
+      - "tests/unit/androidBuild.test.mjs"
+      - "tests/unit/mobileNavigation.test.mjs"
+      - "tools/push/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "rust-toolchain.toml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      NDK_VERSION: "29.0.14206865"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Prepare Android SDK and Rust targets
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;$NDK_VERSION" "cmake;3.31.0"
+          echo "$ANDROID_HOME/cmake/3.31.0/bin" >> "$GITHUB_PATH"
+          rustup target add aarch64-linux-android x86_64-linux-android
+          pnpm install --frozen-lockfile
+      - name: Check Android UI and optional gateway with synthetic data
+        run: |
+          pnpm test:i18n
+          node --test tests/unit/androidBuild.test.mjs tests/unit/mobileNavigation.test.mjs
+          test -x /usr/bin/google-chrome
+          node --test tests/browser/mobile-shell.test.mjs
+          python3 -m venv "$RUNNER_TEMP/push-tests"
+          "$RUNNER_TEMP/push-tests/bin/python" -m pip install -r tools/push/requirements.txt
+          "$RUNNER_TEMP/push-tests/bin/python" -B -m unittest discover -s tools/push -v
+      - name: Build local-only debug APK and check lockfiles
+        env:
+          WAFT_OUTLOOK_CLIENT_ID: ${{ github.event_name == 'workflow_dispatch' && vars.WAFT_OUTLOOK_CLIENT_ID || '' }}
+        run: |
+          pnpm tauri android init --ci --skip-targets-install
+          pnpm tauri android build --debug --apk --ci --target aarch64 x86_64
+          git diff --exit-code -- src-tauri/Cargo.toml src-tauri/Cargo.lock pnpm-lock.yaml
+          apk=src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/apksigner" verify "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest"
+          if grep -Ei 'firebase|WaftMessagingService' "$RUNNER_TEMP/manifest"; then
+            echo "Unexpected push service in the local build"
+            exit 1
+          fi
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/files"
+          grep -Fx 'lib/arm64-v8a/libwaftmail_lib.so' "$RUNNER_TEMP/files"
+          grep -Fx 'lib/x86_64/libwaftmail_lib.so' "$RUNNER_TEMP/files"
+      - name: Compile native Android tests separately from the app
+        working-directory: src-tauri/gen/android
+        run: ./gradlew :app:assembleUniversalDebugAndroidTest -x :app:rustBuildUniversalDebug --no-configuration-cache
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Waft-Android-debug
+          path: src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+          if-no-files-found: error
+          retention-days: 7

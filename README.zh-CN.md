@@ -6,7 +6,9 @@
 
 <p align="center">把多个邮箱放在一个桌面客户端里，查邮件、读会话、回信都顺手。</p>
 
-<p align="center">Waft 是用 Rust 编写的原生应用，收件箱、阅读器、写信窗口和设置都由 <a href="https://www.gpui.rs/">GPUI</a> 绘制，不使用 WebView。</p>
+<p align="center">Waft 桌面版是用 Rust 编写的原生应用，收件箱、阅读器、写信窗口和设置都由 <a href="https://www.gpui.rs/">GPUI</a> 绘制，不使用 WebView。</p>
+
+<p align="center"><a href="docs/android.md">Android 预览版与构建说明</a> · 安卓版使用 Tauri，与桌面版共用 Rust 邮件核心。<a href="tools/push/README.md">可选自托管推送</a></p>
 
 <p align="center">
   <a href="#下载与登录"><strong>下载与登录</strong></a> ·

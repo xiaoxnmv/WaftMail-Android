@@ -6,7 +6,9 @@
 
 <p align="center">Bring your accounts into one desktop app. Find a message, follow the conversation, and get back to writing.</p>
 
-<p align="center">Waft is a native app written in Rust. Its inbox, reader, compose window, and settings are drawn with <a href="https://www.gpui.rs/">GPUI</a>, without a WebView.</p>
+<p align="center">Waft for desktop is a native app written in Rust. Its inbox, reader, compose window, and settings are drawn with <a href="https://www.gpui.rs/">GPUI</a>, without a WebView.</p>
+
+<p align="center"><a href="docs/android.md">Android preview and build guide</a> · The Android app uses Tauri and shares the Rust mail core. <a href="tools/push/README.md">Optional self-hosted push</a></p>
 
 <p align="center">
   <a href="#download-and-connect"><strong>Download and connect</strong></a> ·
