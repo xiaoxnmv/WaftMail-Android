@@ -1,0 +1,7 @@
+{
+  "identifier": "mobile",
+  "description": "Single application webview for mobile mail",
+  "platforms": ["android", "iOS"],
+  "windows": ["main"],
+  "permissions": ["core:default", "opener:default"]
+}

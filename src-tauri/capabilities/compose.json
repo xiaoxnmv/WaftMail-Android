@@ -1,6 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "compose",
+  "platforms": ["macOS", "windows", "linux"],
   "description": "Windows for writing a message: one per draft",
   "windows": ["compose-*"],
   "permissions": [

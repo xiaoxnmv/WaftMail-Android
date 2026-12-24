@@ -314,6 +314,9 @@ async fn open_stream(
         tcp = plain.io.into_inner();
     }
 
+    #[cfg(target_os = "android")]
+    let _ = platform_tls;
+    #[cfg(not(target_os = "android"))]
     if platform_tls {
         let stream = timeout(COMMAND_TIMEOUT, super::tls::connect_platform(host, tcp))
             .await
@@ -330,7 +333,7 @@ async fn open_stream(
         Ok(stream) => Ok(Box::new(stream)),
         Err(e) => {
             let message = super::tls::connection_error("POP3", "TLS 验证失败", &e);
-            if super::tls::needs_platform_tls(&e) {
+            if !cfg!(target_os = "android") && super::tls::needs_platform_tls(&e) {
                 Err(Opened::Incompatible(message))
             } else {
                 Err(Opened::Failed(message))

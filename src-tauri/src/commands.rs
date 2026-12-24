@@ -1078,11 +1078,17 @@ pub(crate) fn import_contacts_csv(
 #[tauri::command(async)]
 pub(crate) fn export_contacts_csv(app: AppHandle, state: State<'_, AppState>) -> Result<SavedFile, String> {
     let csv = state.db.export_contacts_csv()?;
+    #[cfg(target_os = "android")]
+    let downloads = crate::android::export_dir(&app)?;
+    #[cfg(not(target_os = "android"))]
     let downloads = app.path().download_dir()
         .or_else(|_| app.path().home_dir().map(|home| home.join("Downloads")))
         .map_err(|e| e.to_string())?;
     let dest = crate::mail::files::write_new(&downloads, "Waft Contacts.csv", csv.as_slice())
         .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "android")]
+    return crate::android::save_export(&dest);
+    #[cfg(not(target_os = "android"))]
     Ok(SavedFile {
         name: dest.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
         path: dest.to_string_lossy().into_owned(),
@@ -1118,6 +1124,21 @@ pub fn list_allowed_image_senders(state: State<'_, AppState>) -> Result<Vec<Stri
     state.db.list_allowed_image_senders()
 }
 
+#[cfg(mobile)]
+#[tauri::command(async)]
+pub(crate) fn get_mobile_preferences(state: State<'_, AppState>) -> Result<crate::db::mobile::MobilePreferences, String> {
+    state.db.mobile_preferences()
+}
+
+#[cfg(mobile)]
+#[tauri::command(async)]
+pub(crate) fn save_mobile_preferences(
+    state: State<'_, AppState>,
+    change: crate::db::mobile::MobilePreferences,
+) -> Result<(), String> {
+    state.db.save_mobile_preferences(change)
+}
+
 #[tauri::command(async)]
 pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
     state.db.get_settings()
@@ -1131,10 +1152,12 @@ pub fn save_settings(
     account_organization_patch: Option<std::collections::BTreeMap<String, Option<crate::models::AccountOrganization>>>,
 ) -> Result<AppSettings, String> {
     let previous = state.db.get_settings().ok();
+    #[cfg(desktop)]
     let autostart_changed = previous.as_ref().is_none_or(|saved| {
         saved.launch_at_login != settings.launch_at_login
             || (settings.launch_at_login && saved.start_minimized != settings.start_minimized)
     });
+    #[cfg(desktop)]
     if autostart_changed {
         crate::autostart::apply(&app, settings.launch_at_login, settings.start_minimized)?;
     }
@@ -1151,8 +1174,11 @@ pub fn save_settings(
     }) {
         crate::todos::wake_auto_scan();
     }
+    #[cfg(target_os = "android")]
+    crate::mail_notifications::configure_android(&settings);
     crate::net_proxy::apply(&settings);
     crate::apply_window_theme(&app, &settings.theme);
+    #[cfg(desktop)]
     crate::tray::relabel(&app, &settings.language);
     #[cfg(target_os = "macos")]
     crate::menu_bar::apply(&app, &settings);
@@ -2086,6 +2112,12 @@ pub async fn open_attachment(
             return Ok(Some(reason.to_string()));
         }
     }
+    #[cfg(target_os = "android")]
+    tokio::task::spawn_blocking(move || {
+        crate::android::call("openAttachment", &crate::mail::files::filename(&filename),
+            path.to_string_lossy().as_bytes()).map(|_| ())
+    }).await.map_err(|e| e.to_string())??;
+    #[cfg(not(target_os = "android"))]
     app.opener()
         .open_path(path.to_string_lossy().as_ref(), None::<&str>)
         .map_err(|e| format!("无法打开附件 {filename}: {e}"))?;
@@ -2108,6 +2140,9 @@ pub async fn save_attachment_to_downloads(
     attachment_id: String,
 ) -> Result<SavedFile, String> {
     let (filename, src) = resolve_attachment_file(&attachment_dir(&app)?, &state.db, &attachment_id).await?;
+    #[cfg(target_os = "android")]
+    let dl_dir = crate::android::export_dir(&app)?;
+    #[cfg(not(target_os = "android"))]
     let dl_dir = app
         .path()
         .download_dir()
@@ -2121,6 +2156,10 @@ pub async fn save_attachment_to_downloads(
     })
     .await
     .map_err(|e| e.to_string())??;
+    #[cfg(target_os = "android")]
+    return tokio::task::spawn_blocking(move || crate::android::save_export(&dest))
+        .await.map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "android"))]
     Ok(SavedFile {
         name: dest
             .file_name()
@@ -2282,6 +2321,9 @@ pub fn export_message_eml(
         .get_message_for_security(&message_id)?
         .ok_or_else(|| "未找到该邮件记录".to_string())?;
     let eml = build_rfc822_eml(&msg);
+    #[cfg(target_os = "android")]
+    let dl_dir = crate::android::export_dir(&app)?;
+    #[cfg(not(target_os = "android"))]
     let dl_dir = app
         .path()
         .download_dir()
@@ -2309,6 +2351,9 @@ pub fn export_message_eml(
 
     let dest = crate::mail::files::write_new(&dl_dir, &format!("{stem}.eml"), eml.as_bytes())
         .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "android")]
+    return crate::android::save_export(&dest).map(|file| format!("已保存：{}", file.name));
+    #[cfg(not(target_os = "android"))]
     Ok(format!("已下载邮件到下载文件夹：{}", dest.display()))
 }
 

@@ -78,6 +78,7 @@ fn send_status(
         needs_review,
         needs_reauth,
     };
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::main_window::remember_sync_status(app, account_id, &status);
     let _ = app.emit("waftmail://sync-status", status);
 }

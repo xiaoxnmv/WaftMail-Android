@@ -3,6 +3,8 @@ mod account_sync;
 mod contacts;
 pub(crate) use contacts::ContactImportSummary;
 mod folders;
+#[cfg(any(target_os = "android", target_os = "ios", test))]
+pub(crate) mod mobile;
 pub(crate) mod todos;
 pub mod seed;
 pub mod triage;

@@ -60,7 +60,25 @@ async fn permission(app: &AppHandle, _request: bool) -> Permission {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(mobile)]
+async fn permission(app: &AppHandle, request: bool) -> Permission {
+    use tauri::plugin::PermissionState;
+    use tauri_plugin_notification::NotificationExt;
+    let notification = app.notification();
+    let result = if request {
+        notification.request_permission()
+    } else {
+        notification.permission_state()
+    };
+    match result {
+        Ok(PermissionState::Granted) => Permission::Allowed,
+        Ok(PermissionState::Denied) => Permission::Denied,
+        Ok(_) => Permission::NotDetermined,
+        Err(_) => Permission::Unknown,
+    }
+}
+
+#[cfg(all(desktop, not(any(target_os = "macos", target_os = "windows"))))]
 async fn permission(_app: &AppHandle, _request: bool) -> Permission {
     Permission::Unsupported
 }
@@ -90,6 +108,8 @@ pub(crate) fn open_notification_settings(_app: AppHandle) -> Result<(), String> 
         let url = "ms-settings:notifications";
         _app.opener().open_url(url, None::<&str>).map_err(|error| error.to_string())
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(target_os = "android")]
+    return crate::android::call("notificationSettings", "", &[]).map(|_| ());
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "android")))]
     Err("System notification settings unavailable".into())
 }

@@ -1,9 +1,13 @@
 mod account_sync;
+#[cfg(target_os = "android")]
+mod android;
 pub mod ai;
 #[cfg(target_os = "macos")]
 mod agent;
+#[cfg(desktop)]
 mod autostart;
 pub mod commands;
+#[cfg(desktop)]
 mod compose_window;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod context_menu;
@@ -24,6 +28,7 @@ pub mod providers;
 mod reliability_tests;
 pub mod security;
 pub mod translate;
+#[cfg(desktop)]
 mod tray;
 mod menu_bar;
 mod local_network;
@@ -32,7 +37,18 @@ mod todos;
 mod mail_notifications;
 mod sign_in;
 mod sign_in_notch;
+#[cfg(desktop)]
 mod main_window;
+// The shared outbox calls main_window::announce_delivery in both Tauri and GPUI.
+// A mobile activity has a single WebView, without the desktop hidden-window queue.
+#[cfg(mobile)]
+mod main_window {
+    use tauri::{AppHandle, Emitter};
+
+    pub(super) fn announce_delivery(app: &AppHandle, result: &crate::models::SendResponse) {
+        let _ = app.emit("waftmail://delivery", result);
+    }
+}
 #[cfg(target_os = "windows")]
 mod windows_appearance;
 
@@ -181,6 +197,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
 
+    #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| match event {
         tauri::WindowEvent::CloseRequested { api, .. } => {
             if tray::hide_instead_of_closing(window) {
@@ -196,7 +213,9 @@ pub fn run() {
         _ => {}
     });
 
+    #[cfg(desktop)]
     let cli_minimized = autostart::launched_minimized_from_args();
+    #[cfg(desktop)]
     let context = {
         let mut context = context;
         for window in &mut context.config_mut().app.windows {
@@ -212,11 +231,14 @@ pub fn run() {
         context
     };
 
+    #[cfg(desktop)]
+    let builder = builder.manage(compose_window::ComposeWindows::default());
     builder
-        .manage(compose_window::ComposeWindows::default())
         .setup(move |app| {
+            #[cfg(desktop)]
             app.manage(main_window::MainWindow::new(app.handle()));
             // A background start built no window; the first request for one does.
+            #[cfg(desktop)]
             if app.get_webview_window(tray::MAIN_WINDOW).is_none() {
                 main_window::start_released(app.handle());
             }
@@ -234,6 +256,7 @@ pub fn run() {
                 Err(issue) => {
                     tracing::error!(stage = issue.stage, detail = %issue.detail, "无法启动邮件数据库");
                     app.manage(issue);
+                    #[cfg(desktop)]
                     tray::show_main(app.handle());
                     return Ok(());
                 }
@@ -254,9 +277,16 @@ pub fn run() {
             }
             let _ = db.seed_demo_if_empty();
             let _ = db.ensure_demo_phishing_sample();
+            // Mobile uses one embedded composer. Sweep only before it can open, never while
+            // the activity may have a live draft that has not been committed to SQLite yet.
+            #[cfg(mobile)]
+            if let Ok(referenced) = db.referenced_staged_ids() {
+                mail::files::sweep_staged(&referenced);
+            }
             // Some time after launch, drop staged attachment files nothing refers to any more,
             // migrate any legacy SQLite inline image previews to deduplicated disk files, and
             // compact free pages / stale attachment files without blocking app startup.
+            #[cfg(desktop)]
             let sweep_app = app.handle().clone();
             let sweep_db = db.clone();
             let sweep_attachments_dir = data_dir.join("attachments");
@@ -279,10 +309,13 @@ pub fn run() {
                 {
                     tracing::warn!("清理过期孤立附件缓存失败: {error}");
                 }
+                #[cfg(desktop)]
                 tokio::time::sleep(std::time::Duration::from_secs(37)).await;
+                #[cfg(desktop)]
                 loop {
                     // Never age out an attachment of a compose window left open overnight.
-                    if !sweep_app.webview_windows().keys().any(|label| label.starts_with(compose_window::LABEL_PREFIX)) {
+                    let composing = sweep_app.webview_windows().keys().any(|label| label.starts_with(compose_window::LABEL_PREFIX));
+                    if !composing {
                         let db = sweep_db.clone();
                         let _ = tauri::async_runtime::spawn_blocking(move || {
                             if let Ok(referenced) = db.referenced_staged_ids() {
@@ -369,21 +402,26 @@ pub fn run() {
             });
 
             let saved_settings = db.get_settings().unwrap_or_default();
+            #[cfg(target_os = "android")]
+            mail_notifications::configure_android(&saved_settings);
             net_proxy::apply(&saved_settings);
             apply_window_theme(app.handle(), &saved_settings.theme);
+            #[cfg(desktop)]
             tray::create(app.handle(), &saved_settings.language);
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(all(desktop, not(target_os = "macos")))]
             tray::track_unread(app.handle(), &db);
             #[cfg(target_os = "macos")]
             menu_bar::setup(app.handle(), &db, &saved_settings);
             #[cfg(target_os = "macos")]
             local_network::setup(app.handle());
 
+            #[cfg(desktop)]
             if saved_settings.launch_at_login {
                 if let Err(err) = autostart::apply(app.handle(), true, saved_settings.start_minimized) {
                     tracing::warn!(%err, "刷新开机自启项失败");
                 }
             }
+            #[cfg(desktop)]
             if cli_minimized || saved_settings.start_minimized {
                 // Out of sight where there is a way back (the Dock, the tray icon);
                 // otherwise minimized in the taskbar.
@@ -410,6 +448,7 @@ pub fn run() {
                 }
             }
 
+            #[cfg(desktop)]
             if let Some(window) = app.get_webview_window(tray::MAIN_WINDOW) {
                 main_window::prepare(&window);
             }
@@ -443,9 +482,25 @@ pub fn run() {
             mail_notifications::permission::request_notification_permission,
             mail_notifications::permission::open_notification_settings,
             get_startup_issue,
+            #[cfg(target_os = "android")]
+            android::open_downloads,
+            #[cfg(target_os = "android")]
+            android::print_mail,
+            #[cfg(target_os = "android")]
+            android::take_notification_target,
+            #[cfg(target_os = "android")]
+            android::android_push_status,
+            #[cfg(target_os = "android")]
+            android::pair_android_push,
+            #[cfg(target_os = "android")]
+            android::disconnect_android_push,
+            #[cfg(desktop)]
             main_window::release_main_window,
+            #[cfg(desktop)]
             main_window::keep_main_window,
+            #[cfg(desktop)]
             main_window::take_released_view,
+            #[cfg(desktop)]
             main_window::take_missed_events,
             account_sync::webdav_status,
             account_sync::preview_webdav_sync,
@@ -467,11 +522,17 @@ pub fn run() {
             agent::get_agent_access,
             #[cfg(target_os = "macos")]
             agent::save_agent_access,
+            #[cfg(desktop)]
             compose_window::open_compose_window,
+            #[cfg(desktop)]
             compose_window::compose_window_draft,
+            #[cfg(desktop)]
             desktop_update::desktop_update_target,
+            #[cfg(desktop)]
             desktop_update::reserve_desktop_update,
+            #[cfg(desktop)]
             desktop_update::release_desktop_update,
+            #[cfg(desktop)]
             desktop_update::restart_after_update,
             commands::get_decision_config,
             commands::save_decision_config,
@@ -527,6 +588,10 @@ pub fn run() {
             commands::allow_image_sender,
             commands::revoke_image_sender,
             commands::list_allowed_image_senders,
+            #[cfg(mobile)]
+            commands::get_mobile_preferences,
+            #[cfg(mobile)]
+            commands::save_mobile_preferences,
             commands::get_settings,
             commands::save_settings,
             commands::trim_memory,
@@ -569,8 +634,11 @@ pub fn run() {
         .build(context)
         .expect("error while running Waft")
         .run(|app, event| {
+            #[cfg(mobile)]
+            let _ = (app, event);
             // The last window going away asks the app to quit (`code` is only set when
             // something called for an exit). Not when Waft released that window itself.
+            #[cfg(desktop)]
             if let tauri::RunEvent::ExitRequested { code: None, api, .. } = &event {
                 if main_window::is_released(app) {
                     api.prevent_exit();

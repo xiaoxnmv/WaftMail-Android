@@ -1,3 +1,6 @@
+#[cfg(target_os = "android")]
+#[path = "credentials/android_store.rs"]
+mod keyring;
 use keyring::Entry;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

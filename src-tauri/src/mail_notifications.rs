@@ -1,9 +1,11 @@
 use crate::db::Database;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+#[cfg(desktop)]
+use tauri::Manager;
 pub(crate) mod permission;
 #[cfg(target_os = "windows")]
 pub(crate) mod windows_sender;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
 use tauri_plugin_notification::NotificationExt;
 
 /// An OS notification can show on the lock screen. Keep it free of mail and account details.
@@ -18,9 +20,24 @@ fn message(language: &str) -> &'static str {
     }
 }
 
+/// A background Firebase service may start without the Rust runtime. Mirror only the
+/// notification preference and localized, generic body. No account data is shared.
+#[cfg(target_os = "android")]
+pub(crate) fn configure_android(settings: &crate::models::AppSettings) {
+    let enabled = if settings.new_mail_notifications { "1" } else { "0" };
+    if crate::android::call("configureNotifications", enabled, message(&settings.language).as_bytes()).is_err() {
+        tracing::warn!("could not update Android notification preferences");
+    }
+}
+
 /// Whether the reader is looking at a Waft window, where new mail already shows.
-pub(crate) fn in_use(app: &AppHandle) -> bool {
-    app.webview_windows().values().any(|window| {
+pub(crate) fn in_use(_app: &AppHandle) -> bool {
+    #[cfg(target_os = "android")]
+    return crate::android::call("isForeground", "", &[]).ok().flatten().is_some();
+    #[cfg(target_os = "ios")]
+    return false;
+    #[cfg(desktop)]
+    _app.webview_windows().values().any(|window| {
         window.is_focused().unwrap_or(false)
             && window.is_visible().unwrap_or(true)
             && !window.is_minimized().unwrap_or(false)
@@ -29,7 +46,8 @@ pub(crate) fn in_use(app: &AppHandle) -> bool {
 
 /// Returns whether this sync round has handed off its notification to the platform.
 pub(crate) fn announce(app: &AppHandle, db: &Database) -> bool {
-    if db.take_new_inbox_count() == 0 {
+    let pending = db.take_new_inbox();
+    if pending.count == 0 {
         return false;
     }
     let Ok(settings) = db.get_settings() else {
@@ -44,13 +62,18 @@ pub(crate) fn announce(app: &AppHandle, db: &Database) -> bool {
         return macos::show(app, body);
     }
 
+    #[cfg(target_os = "android")]
+    let thread = db.new_inbox_letter(&pending).ok().flatten().map(|m| m.thread_id).unwrap_or_default();
+    #[cfg(not(target_os = "android"))]
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "android")]
+        let result = crate::android::call("showNewMail", &thread, body.as_bytes()).map(|_| ());
         #[cfg(target_os = "windows")]
         let result = notify_rust::Notification::new()
             .app_id(&app.config().identifier).summary("Waft").body(body).sound_name("Default")
             .show().map(|_| ());
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "windows", target_os = "android")))]
         let result = {
             let notification = app.notification().builder().title("Waft").body(body);
             #[cfg(target_os = "macos")]
@@ -58,8 +81,8 @@ pub(crate) fn announce(app: &AppHandle, db: &Database) -> bool {
             notification.show()
         };
         match result {
-            Ok(()) => tracing::debug!("desktop new-mail notification requested"),
-            Err(error) => tracing::warn!(%error, "could not show desktop new-mail notification"),
+            Ok(()) => tracing::debug!("new-mail notification requested"),
+            Err(error) => tracing::warn!(%error, "could not show new-mail notification"),
         }
     });
     true

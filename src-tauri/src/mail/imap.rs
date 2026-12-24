@@ -86,6 +86,9 @@ async fn open_stream(
     };
     let limit = std::time::Duration::from_secs(15);
     let timed_out = |_| OpenError::Failed(format!("IMAP {stage} 握手超时（{addr}）"));
+    #[cfg(target_os = "android")]
+    let _ = platform_tls;
+    #[cfg(not(target_os = "android"))]
     if platform_tls {
         let tls = tokio::time::timeout(limit, tls::connect_platform(host, tcp))
             .await
@@ -103,7 +106,7 @@ async fn open_stream(
         Ok(tls) => Ok(Box::new(tls)),
         Err(e) => {
             let message = tls::connection_error("IMAP", &format!("{stage} 握手失败"), &e);
-            if tls::needs_platform_tls(&e) {
+            if !cfg!(target_os = "android") && tls::needs_platform_tls(&e) {
                 Err(OpenError::Incompatible(message))
             } else {
                 Err(OpenError::Failed(message))

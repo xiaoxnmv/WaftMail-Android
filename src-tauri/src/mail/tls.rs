@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::sync::{Arc, OnceLock};
+#[cfg(not(target_os = "android"))]
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_rustls::TlsConnector;
 
@@ -61,6 +62,7 @@ pub(crate) fn needs_platform_tls(error: &std::io::Error) -> bool {
     )
 }
 
+#[cfg(not(target_os = "android"))]
 pub(crate) async fn connect_platform<S>(
     host: &str,
     stream: S,
