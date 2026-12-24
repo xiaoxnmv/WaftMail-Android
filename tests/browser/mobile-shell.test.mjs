@@ -49,7 +49,7 @@ for (const engine of availableEngines()) {
       assert.equal(await read("Array.from(document.querySelectorAll('[data-mail-hover-actions] button')).some(b => b.offsetWidth > 0)"), false);
       await click(".mobile-tabs button:nth-child(4)");
       await until("!!document.querySelector('.waft-settings .mobile-settings-close')");
-      assert.ok(await read("document.querySelector('.mobile-settings-close').getBoundingClientRect().height >= 44"));
+      await until("document.querySelector('.mobile-settings-close').getBoundingClientRect().height >= 44");
       await click(".mobile-settings-close");
       await until("!document.querySelector('.waft-settings')");
       await read("fixture.configureChat();void 0");
@@ -163,6 +163,9 @@ for (const engine of availableEngines()) {
       assert.doesNotMatch(print, /<script\b|<iframe\b/i);
       await until("!document.querySelector('[role=menu]')");
       await click(".mobile-tabs button:nth-child(3)");
+      await until("!!document.querySelector('.mobile-chat .chat-intro button')");
+      assert.equal(await read("document.querySelectorAll('.chat-turn').length"), 0);
+      await click(".mobile-chat .chat-intro button");
       await until("!!document.querySelector('[data-radix-popper-content-wrapper] [role=dialog]')");
       await read("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));void 0");
       await until("!document.querySelector('[data-radix-popper-content-wrapper] [role=dialog]')");

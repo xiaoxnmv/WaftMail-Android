@@ -13,7 +13,7 @@ import { NARROW_BREAKPOINT, useWaftmailStore, useWaftmailSelect } from "@/store/
 import { api } from "@/lib/tauri";
 import { folderPath } from "@/lib/mailboxOrganization";
 import type { Folder } from "@/types/mail";
-import { isLocalService } from "@/lib/triage";
+import { aiReady } from "@/lib/aiPresets";
 import { MobileChat } from "./MobileChat";
 import { ModalDialog } from "./ModalDialog";
 
@@ -52,8 +52,7 @@ async function navigate(item: Shortcut) {
   if (target === "search") return state.setCommandOpen(true);
   if (target === "ai") {
     const config = state.aiConfig;
-    if (!config?.enabled || !config.model.trim() || !config.baseUrl.trim() ||
-        (!config.hasApiKey && !isLocalService(config.baseUrl))) {
+    if (!aiReady(config) || !config?.model.trim() || !config.baseUrl.trim()) {
       return state.setSettingsOpen(true, "ai");
     }
     useMobileUI.setState({ chat: true });

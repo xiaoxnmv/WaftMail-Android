@@ -8,6 +8,8 @@ import { api } from "@/lib/tauri";
 import { useWaftmailStore } from "@/store/useWaftmailStore";
 export { mount, clickLetter, state, reply, latestDraft } from "./unread-reader";
 
+api.getAiConfig = async () => ({ enabled: false, hasApiKey: false, providerPreset: "custom",
+  baseUrl: "", model: "", autoAnalyzePhishing: false });
 let preview: string | undefined;
 api.printMail = async (html: string) => { preview = html; };
 export function printPreview() { return preview; }

@@ -208,6 +208,7 @@
   display: flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0;
 }
 .mobile-chat button, .mobile-settings-close { min-width: 44px; min-height: 44px; border-radius: 22px; }
+.waft-settings .mobile-settings-close { min-height: 48px; }
 .mobile-settings-close, .chat-intro button {
   padding-inline: 15px; background: var(--waftmail-accent-soft); color: var(--waftmail-accent-text);
   font-size: 14px; font-weight: 600;

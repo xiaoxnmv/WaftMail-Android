@@ -1232,7 +1232,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
 
             {/* Clean macOS Form Canvas */}
             <div className="flex-1 flex flex-col min-w-0 bg-[var(--waftmail-settings-bg)]">
-              <div className="h-12 px-7 flex items-center justify-between shrink-0">
+              <div className={cn("px-7 flex items-center justify-between shrink-0", isMobile ? "h-14" : "h-12")}>
                 <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--waftmail-ink)]">
                   {navItems.find((n) => n.id === tab)?.label}
                 </h3>
