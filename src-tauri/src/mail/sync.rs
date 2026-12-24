@@ -268,6 +268,8 @@ pub async fn background_sync(app: AppHandle, db: Database) {
         workers.retain(|_, worker: &mut tauri::async_runtime::JoinHandle<()>| !worker.inner().is_finished());
         if let Ok(ids) = db.sync_account_ids() {
             for id in ids {
+                #[cfg(target_os = "android")]
+                if !crate::android::allowed("live", &id) { continue; }
                 workers.entry(id.clone()).or_insert_with(|| {
                     let (app, db) = (app.clone(), db.clone());
                     tauri::async_runtime::spawn(async move {
@@ -275,6 +277,8 @@ pub async fn background_sync(app: AppHandle, db: Database) {
                         let polling = poll_account(Duration::from_secs(60), &wake, crate::net_proxy::changes(), NEW_MAIL_SETTLE, || {
                             let (app, db, id) = (&app, &db, &id);
                             async move {
+                                #[cfg(target_os = "android")]
+                                if !crate::android::allowed("live", id) { return None; }
                                 match db.can_sync_in_background(id) {
                                     Ok(true) => Some(sync_account_now(app, db, id).await.is_ok()),
                                     Ok(false) => None,
@@ -287,7 +291,18 @@ pub async fn background_sync(app: AppHandle, db: Database) {
                         // its connection closes. If watching is not possible it simply
                         // finishes and polling carries on alone.
                         let watching = async {
+                            #[cfg(not(target_os = "android"))]
                             super::watch::watch_account(&db, &id, &wake).await;
+                            #[cfg(target_os = "android")]
+                            tokio::select! {
+                                _ = super::watch::watch_account(&db, &id, &wake) => {},
+                                _ = async {
+                                    loop {
+                                        tokio::time::sleep(Duration::from_secs(5)).await;
+                                        if !crate::android::allowed("live", &id) { break; }
+                                    }
+                                } => { wake.notify_one(); }
+                            }
                             std::future::pending::<()>().await
                         };
                         tokio::select! {
@@ -509,6 +524,122 @@ async fn push_locked(app: &AppHandle, db: &Database, account_id: &str) -> Result
     res
 }
 
+// A scheduled Android job can run before there is a WebView or a Tauri AppHandle.
+async fn receive_mail(
+    app: Option<&AppHandle>, db: &Database, account: &Account, account_id: &str,
+    attachments_dir: &std::path::Path,
+) -> Result<usize, String> {
+    let mut secret = load_secret(account_id)?;
+    // 1. Drain pending_ops first (refresh OAuth token if needed)
+    if account.auth_method == AuthMethod::Oauth {
+        oauth::ensure_fresh_access_token(db, account_id, &account.provider, &mut secret)
+            .await?;
+    }
+    // Authenticate once before touching any IMAP operation and keep the connection for receiving.
+    let mut session = if uses_imap(account) {
+        Some(connect_for_sync(db, account, &secret).await?)
+    } else {
+        None
+    };
+    if let Some(app) = app {
+        emit_data_changes(app, db);
+    }
+    let pending_count = db.count_pending_ops(Some(account_id))?;
+    let mut progress = app.map(|app| writing_status(app, account_id));
+    if let Some(report) = progress.as_mut().filter(|_| pending_count > 0) {
+        report(pending_count);
+    }
+    let written = drain_pending_ops(db, account, &secret, &mut session, |n| {
+        if let Some(report) = &mut progress { report(n); }
+    }).await;
+    if let Some(app) = app {
+        emit_status(app, account_id, "syncing", format!("正在同步 {}…", account.email),
+            db.count_pending_ops(Some(account_id))?);
+    }
+    if let Some(config) = &account.server_config.pop3 {
+        let password = secret.password.as_deref().ok_or("钥匙串中未找到密码")?;
+        let user = account.server_config.login(&account.email);
+        return pop3::sync_account(db, account_id, config, user, password, attachments_dir).await;
+    }
+
+    // 2. Pull remote changes
+    let pulled = match (&account.provider, &account.auth_method) {
+        (ProviderKind::Gmail, AuthMethod::Oauth) => {
+            let tok = oauth::ensure_fresh_access_token(
+                db,
+                account_id,
+                &account.provider,
+                &mut secret,
+            )
+            .await?;
+            gmail::sync_gmail_account(db, account_id, &tok).await
+        }
+        (ProviderKind::Outlook, AuthMethod::Oauth) => {
+            let tok = oauth::ensure_fresh_access_token(
+                db,
+                account_id,
+                &account.provider,
+                &mut secret,
+            )
+            .await?;
+            graph::sync_graph_account(db, account_id, &tok).await
+        }
+        _ => {
+            let (cred, is_oauth) = if let Some(ref pwd) = secret.password {
+                (pwd.as_str(), false)
+            } else if let Some(ref tok) = secret.access_token {
+                (tok.as_str(), true)
+            } else {
+                return Err("钥匙串中未找到密码或授权令牌".into());
+            };
+            let mut last_progress: Option<(String, std::time::Instant)> = None;
+            imap::sync_imap_account(
+                session.take(),
+                db,
+                account_id,
+                &account.email,
+                &account.server_config,
+                cred,
+                is_oauth,
+                attachments_dir,
+                |progress| {
+                    let Some(app) = app else { return };
+                    if last_progress.as_ref().is_none_or(|(folder, time)| {
+                        folder != &progress.folder || time.elapsed() >= std::time::Duration::from_millis(250)
+                    }) {
+                        last_progress = Some((progress.folder.clone(), std::time::Instant::now()));
+                        send_status(app, account_id, "syncing", format!("正在同步 {}…", account.email),
+                            pending_count, false, false, Some(progress));
+                    }
+                },
+            )
+            .await
+        }
+    };
+    imap::close(session).await;
+
+    let n = pulled?;
+    written?;
+    Ok::<_, String>(n)
+}
+
+#[cfg(target_os = "android")]
+pub(crate) async fn scheduled_receive(db: &Database, id: &str, dir: &std::path::Path) -> Result<(), String> {
+    let _guard = account_lock(id).await;
+    if !db.can_sync_in_background(id)? || !crate::android::allowed("scheduled", id) {
+        return Ok(());
+    }
+    let Some(account) = db.get_account(id)? else { return Ok(()) };
+    let changes = db.clone().track_inbox_notifications(id, account.last_synced_at);
+    let result = receive_mail(None, &changes, &account, id, dir).await;
+    if let Err(e) = &result {
+        crate::credentials::invalidate_account_secret(id);
+        note_rejected_password(&changes, &account, e);
+    }
+    crate::mail_notifications::announce_scheduled(&changes);
+    result.map(|_| ())
+}
+
 async fn sync_locked(app: &AppHandle, db: &Database, account_id: &str) -> Result<usize, String> {
     let Some(account) = db.get_account(account_id)? else {
         return Err("账号不存在".into());
@@ -534,95 +665,8 @@ async fn sync_locked(app: &AppHandle, db: &Database, account_id: &str) -> Result
     let db = &changes;
     let round_started = std::time::Instant::now();
     let work = tokio::time::timeout(std::time::Duration::from_secs(3600), async {
-        let mut secret = load_secret(account_id)?;
-        // 1. Drain pending_ops first (refresh OAuth token if needed)
-        if account.auth_method == AuthMethod::Oauth {
-            oauth::ensure_fresh_access_token(db, account_id, &account.provider, &mut secret)
-                .await?;
-        }
-        // Authenticate once before touching any IMAP operation and keep the connection for receiving.
-        let mut session = if uses_imap(&account) {
-            Some(connect_for_sync(db, &account, &secret).await?)
-        } else {
-            None
-        };
-        emit_data_changes(app, db);
-        let mut progress = writing_status(app, account_id);
-        if pending_count > 0 {
-            progress(pending_count);
-        }
-        let written = drain_pending_ops(db, &account, &secret, &mut session, progress).await;
-        emit_status(app, account_id, "syncing", format!("正在同步 {}…", account.email),
-            db.count_pending_ops(Some(account_id))?);
-        let attachments_dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| e.to_string())?
-            .join("attachments");
-        if let Some(config) = &account.server_config.pop3 {
-            let password = secret.password.as_deref().ok_or("钥匙串中未找到密码")?;
-            let user = account.server_config.login(&account.email);
-            return pop3::sync_account(db, account_id, config, user, password, &attachments_dir).await;
-        }
-
-        // 2. Pull remote changes
-        let pulled = match (&account.provider, &account.auth_method) {
-            (ProviderKind::Gmail, AuthMethod::Oauth) => {
-                let tok = oauth::ensure_fresh_access_token(
-                    db,
-                    account_id,
-                    &account.provider,
-                    &mut secret,
-                )
-                .await?;
-                gmail::sync_gmail_account(db, account_id, &tok).await
-            }
-            (ProviderKind::Outlook, AuthMethod::Oauth) => {
-                let tok = oauth::ensure_fresh_access_token(
-                    db,
-                    account_id,
-                    &account.provider,
-                    &mut secret,
-                )
-                .await?;
-                graph::sync_graph_account(db, account_id, &tok).await
-            }
-            _ => {
-                let (cred, is_oauth) = if let Some(ref pwd) = secret.password {
-                    (pwd.as_str(), false)
-                } else if let Some(ref tok) = secret.access_token {
-                    (tok.as_str(), true)
-                } else {
-                    return Err("钥匙串中未找到密码或授权令牌".into());
-                };
-                let mut last_progress: Option<(String, std::time::Instant)> = None;
-                imap::sync_imap_account(
-                    session.take(),
-                    db,
-                    account_id,
-                    &account.email,
-                    &account.server_config,
-                    cred,
-                    is_oauth,
-                    &attachments_dir,
-                    |progress| {
-                        if last_progress.as_ref().is_none_or(|(folder, time)| {
-                            folder != &progress.folder || time.elapsed() >= std::time::Duration::from_millis(250)
-                        }) {
-                            last_progress = Some((progress.folder.clone(), std::time::Instant::now()));
-                            send_status(app, account_id, "syncing", format!("正在同步 {}…", account.email),
-                                pending_count, false, false, Some(progress));
-                        }
-                    },
-                )
-                .await
-            }
-        };
-        imap::close(session).await;
-
-        let n = pulled?;
-        written?;
-        Ok::<_, String>(n)
+        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        receive_mail(Some(app), db, &account, account_id, &dir.join("attachments")).await
     });
     tokio::pin!(work);
 

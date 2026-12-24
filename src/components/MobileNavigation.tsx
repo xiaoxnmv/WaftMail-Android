@@ -98,7 +98,7 @@ function Links({ items }: { items: Shortcut[] }) {
         title={account ? label + " · " + account.email : label}
         onClick={() => void navigate(item).catch((error) => toast.error(uiDiagnostic(error)))}>
         <Icon size={19} aria-hidden />
-        <span>{label}</span>
+        <span>{label}{account && <em className="mobile-account-hint">{account.email}</em>}</span>
         {count > 0 && <small>{count > 99 ? "99+" : count}</small>}
       </button>
     );
@@ -110,7 +110,7 @@ export function MobileSidebarLinks() {
   return (
     <div className="mobile-links">
       <Links items={sidebar} />
-      <button type="button" onClick={() => useMobileUI.setState({ all: true })}>
+      <button type="button" className="mobile-all-link" onClick={() => useMobileUI.setState({ all: true })}>
         <LayoutGrid size={19} />{uiText("全部功能")}
       </button>
       <button type="button" onClick={() => edit("sidebar")}>
@@ -163,6 +163,15 @@ function NavigationEditor({ initial }: { initial: Placement }) {
   const rows = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; pointer: number } | null>(null);
   const items = nav[bar];
+  const resetBar = () => {
+    const next = { ...nav, [bar]: defaultNavigation()[bar] };
+    if (bar === "sidebar") {
+      next.swipeSidebar = true;
+      next.swipeDistance = 68;
+    }
+    setNav(next);
+    setExpanded(undefined);
+  };
   const replace = (next: Shortcut[]) => setNav({ ...nav, [bar]: next });
   const change = (id: string, patch: Partial<Shortcut>) =>
     replace(items.map((item) => item.id === id ? { ...item, ...patch } : item));
@@ -199,6 +208,24 @@ function NavigationEditor({ initial }: { initial: Placement }) {
             {key === "bottom" ? uiText("底部导航") : uiText("侧边栏")}
           </button>)}
       </div>
+      {bar === "sidebar" && (
+        <label className="mobile-swipe-setting">
+          {uiText("在邮件列表右滑打开侧栏")}
+          <input type="checkbox" role="switch" checked={nav.swipeSidebar !== false}
+            onChange={(event) => setNav({ ...nav, swipeSidebar: event.target.checked })} />
+        </label>
+      )}
+      {bar === "sidebar" && nav.swipeSidebar !== false && (
+        <label className="mobile-swipe-setting">
+          {uiText("打开侧栏所需滑动距离")}
+          <select value={nav.swipeDistance ?? 68} onChange={event =>
+            setNav({ ...nav, swipeDistance: Number(event.target.value) as 44 | 68 | 96 })}>
+            <option value="44">{uiText("短距离")}</option>
+            <option value="68">{uiText("标准距离")}</option>
+            <option value="96">{uiText("长距离")}</option>
+          </select>
+        </label>
+      )}
       <div className="mobile-rows" ref={rows}
         onPointerMove={(event) => {
           const active = drag.current;
@@ -274,7 +301,7 @@ function NavigationEditor({ initial }: { initial: Placement }) {
         })}
       </div>
       <div className="mobile-section-title">
-        <button type="button" onClick={() => { replace(defaultNavigation()[bar]); setExpanded(undefined); }}>{uiText("恢复默认")}</button>
+        <button type="button" onClick={resetBar}>{uiText("恢复默认")}</button>
         <button type="button" className="mobile-accent" onClick={() => {
           const next = shortcut("inbox", crypto.randomUUID());
           replace([...items, next]);

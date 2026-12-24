@@ -111,7 +111,11 @@ fn open_startup_database(path: &Path) -> Result<Database, StartupIssue> {
         detail,
         database_path: Some(path.to_string_lossy().into_owned()),
     };
-    let db = Database::open(path).map_err(|e| failure("打开邮件数据库", e))?;
+    #[cfg(target_os = "android")]
+    let open = android::open_mailbox(path);
+    #[cfg(not(target_os = "android"))]
+    let open = Database::open(path);
+    let db = open.map_err(|e| failure("打开邮件数据库", e))?;
     db.migrate_security_rules_v2_once()
         .and_then(|_| db.ensure_security_ruleset(security::SECURITY_RULESET_VERSION))
         .map_err(|e| failure("升级邮件安全规则", e))?;
@@ -490,6 +494,8 @@ pub fn run() {
             android::take_notification_target,
             #[cfg(target_os = "android")]
             android::android_push_status,
+            #[cfg(target_os = "android")]
+            android::android_sync_settings,
             #[cfg(target_os = "android")]
             android::pair_android_push,
             #[cfg(target_os = "android")]

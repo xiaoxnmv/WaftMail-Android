@@ -18,7 +18,7 @@ const avd = adb("emu", "avd", "name").split("\n")[0].trim();
 adb("shell", "input", "keyevent", "KEYCODE_HOME");
 const outcome = adb("shell", "am", "instrument", "-w", "-e", "waftFixture", avd,
   "-e", "postForTap", "true", "app.waftmail.android.test/androidx.test.runner.AndroidJUnitRunner");
-assert.match(outcome, /OK \(3 tests\)/);
+assert.match(outcome, /OK \(4 tests\)/);
 console.log("PASS Android Keystore, private file boundary, notification controls and de-duplication");
 
 // Inspect the system shade only on the dedicated English-language test image.

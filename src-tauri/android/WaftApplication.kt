@@ -33,6 +33,20 @@ import javax.crypto.spec.GCMParameterSpec
 @Keep
 class WaftApplication : Application() {
     @Volatile var foreground = WeakReference<MainActivity>(null)
+    internal val jobs by lazy { MailSchedule(this) }
+    external fun receiveScheduled(directory: String): Int
+
+    fun syncAllowed(mode: String, account: ByteArray): ByteArray? =
+        if (jobs.allowed(mode, account.decodeToString())) byteArrayOf(1) else null
+
+    fun syncSettings(action: String, data: ByteArray): ByteArray {
+        if (action == "test") {
+            check(preferences.getBoolean("enabled", false))
+            notifyMail("", data.decodeToString(), test = true)
+        }
+        return jobs.settings(action, data).toString().toByteArray()
+    }
+
     private val vault by lazy { getSharedPreferences("waft_secrets", MODE_PRIVATE) }
     private val store by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
 
@@ -184,6 +198,7 @@ class WaftApplication : Application() {
         val events = preferences.getString("events", null)?.split(',').orEmpty()
         if (id in events) return
         preferences.edit().putString("events", (events.takeLast(31) + id).joinToString(",")).apply()
+        if (foreground.get() == null) jobs.request()
         val visible = foreground.get()
         if (visible != null) {
             visible.refreshInbox()
@@ -206,18 +221,27 @@ class WaftApplication : Application() {
     // External intents cannot choose a mailbox or trigger an arbitrary URL. The sole
     // active notification points to a random, single-use handle kept in app storage.
     @Synchronized
-    private fun notifyMail(thread: String, body: String) {
+    private fun notifyMail(thread: String, body: String, test: Boolean = false) {
         // The activity or setting may have changed while Rust scheduled this worker.
-        if (foreground.get() != null || !preferences.getBoolean("enabled", false)) return
+        if ((!test && foreground.get() != null) || !preferences.getBoolean("enabled", false)) return
         val manager = getSystemService(NotificationManager::class.java)
         if (!manager.areNotificationsEnabled() || (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) {
+            check(!test)
+            return
+        }
         val now = System.currentTimeMillis()
         val recent = now - notification.getLong("last", 0) in 0L..30000L
         // A generic wake-up must never replace a local notification with a valid thread target.
-        if (thread.isEmpty() && recent) return
+        if (!test && thread.isEmpty() && recent) return
         val channel = "new-mail"
         manager.createNotificationChannel(NotificationChannel(channel, "Waft", NotificationManager.IMPORTANCE_DEFAULT))
+        if (test) {
+            manager.notify(43, Notification.Builder(this, channel)
+                .setSmallIcon(R.drawable.waft_mail).setContentTitle(getString(R.string.app_name))
+                .setContentText("Waft · $body").setTimeoutAfter(5000).setOnlyAlertOnce(true).build())
+            return
+        }
         val id = UUID.randomUUID().toString()
         val intent = Intent(this, MainActivity::class.java).setAction("app.waftmail.android.NEW_MAIL")
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

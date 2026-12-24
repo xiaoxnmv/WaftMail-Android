@@ -40,6 +40,35 @@ class WaftApplicationTest {
     }
 
     @Test
+    fun scheduledMail() {
+        val scheduler = app.getSystemService(android.app.job.JobScheduler::class.java)
+        fun read() = org.json.JSONObject(checkNotNull(app.syncSettings("read", empty)).decodeToString())
+        fun save(settings: org.json.JSONObject) {
+            app.syncSettings("save", settings.toString().toByteArray())
+        }
+        val original = read()
+        try {
+            val settings = read().put("enabled", true).put("minutes", 30).put("wifi", false)
+                .put("live", true).put("excluded", org.json.JSONArray().put("skip"))
+            save(settings)
+            val job = checkNotNull(scheduler.getPendingJob(41501))
+            assertTrue(job.isPeriodic && job.isPersisted)
+            assertEquals(1800000L, job.intervalMillis)
+            assertNull(app.syncAllowed("live", "skip".toByteArray()))
+            assertNotNull(app.syncAllowed("live", "include".toByteArray()))
+            save(settings.put("enabled", false))
+            assertNull(scheduler.getPendingJob(41501))
+            assertNull(app.syncAllowed("live", "include".toByteArray()))
+            assertTrue(runCatching { save(settings.put("minutes", 1)) }.isFailure)
+            assertEquals(30, read().getInt("minutes"))
+            System.loadLibrary("waftmail_lib")
+            assertEquals(0, app.receiveScheduled(app.dataDir.absolutePath))
+        } finally {
+            save(original)
+        }
+    }
+
+    @Test
     fun credentialRoundTrip() {
         val id = "fixture-" + UUID.randomUUID()
         val message = "synthetic-emulator-only"

@@ -22,6 +22,15 @@ test("reject corrupt settings, unknown actions and duplicate IDs, preserve an em
   })), { bottom: [], sidebar: [entry] });
 });
 
+test("sidebar gesture defaults on and only accepts explicit boolean preferences", () => {
+  const nav = defaultNavigation();
+  assert.equal(readNavigation(JSON.stringify(nav)).swipeSidebar, undefined);
+  assert.equal(readNavigation(JSON.stringify({ ...nav, swipeSidebar: false })).swipeSidebar, false);
+  assert.equal(readNavigation(JSON.stringify({ swipeSidebar: "false" })).swipeSidebar, undefined);
+  assert.equal(readNavigation(JSON.stringify({ swipeDistance: 44 })).swipeDistance, 44);
+  assert.equal(readNavigation(JSON.stringify({ swipeDistance: -1 })).swipeDistance, undefined);
+});
+
 test("shortcuts fail closed when an account or folder disappears", () => {
   const link = { ...shortcut("folder", "1"), accountId: "a", folderId: "project" };
   const accounts = [{ id: "a" }, { id: "b" }];

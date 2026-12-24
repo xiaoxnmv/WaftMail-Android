@@ -1,4 +1,5 @@
 import { isAndroid, isMobile } from "@/lib/mobile";
+import { AndroidSyncSettings } from "./AndroidSyncSettings";
 import { AndroidPushSettings } from "./AndroidPushSettings";
 import { useMobileUI } from "@/store/mobileUI";
 import { uiDiagnostic, uiText, useUiLanguage } from "@/i18n";
@@ -1311,6 +1312,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                             onChange={(v) => void updateSettings({ newMailNotifications: v })}
                           />
                           <NotificationPermissionRow />
+                          {isAndroid && <AndroidSyncSettings />}
                           {isAndroid && <AndroidPushSettings />}
                           {USES_DOCK && isTauri() && (
                             <SettingsToggleRow

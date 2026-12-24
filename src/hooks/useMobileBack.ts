@@ -122,30 +122,99 @@ export function useMobileBack() {
     update();
     let start: Touch | null = null;
     let direction = 1;
-    function cancel() { start = null; }
+    let gesture: "open" | "close" | "back" = "back";
+    const canSlide = () => {
+      const s = useWaftmailStore.getState();
+      const m = useMobileUI.getState();
+      return s.viewportWidth < NARROW_BREAKPOINT && !m.chat && !m.draft && !m.editing && !m.all &&
+        !s.settingsOpen && !s.commandOpen && !s.addAccountOpen && !s.movePicker &&
+        !useMailConfirmation.getState().current && useFirstRun.getState().phase === "done" && !hasOpenLayer();
+    };
+    let tracking: HTMLElement | null = null;
+    function finish(commit: boolean) {
+      start = null;
+      if (!tracking) return;
+      const shell = tracking;
+      tracking = null;
+      const open = commit === (gesture === "open");
+      const drawer = shell.querySelector<HTMLElement>(":scope > aside");
+      const from = drawer?.getBoundingClientRect().left;
+      delete shell.dataset.sliding;
+      shell.style.removeProperty("--drawer-offset");
+      shell.style.removeProperty("--drawer-shade");
+      if (!open && useWaftmailStore.getState().viewportWidth < NARROW_BREAKPOINT) {
+        useWaftmailStore.setState({ sidebarCollapsed: true });
+      } else if (drawer && from != null && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        drawer.animate([{ transform: "translateX(" + from + "px)" }, { transform: "translateX(0)" }],
+          { duration: 180, easing: "ease-out" });
+      }
+    }
+    function cancel() { finish(false); }
+    function move(event: TouchEvent) {
+      if (!start || gesture === "back") return;
+      const touch = event.touches[0];
+      if (event.touches.length !== 1 || !touch || event.defaultPrevented) return cancel();
+      const dx = direction * (touch.clientX - start.clientX);
+      const dy = Math.abs(touch.clientY - start.clientY);
+      if (dy > 42 || (!tracking && dy > 10 && dy > dx)) return cancel();
+      if (!tracking) {
+        if (dx < 12 || !canSlide() || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        tracking = document.querySelector<HTMLElement>('[data-mobile-shell="drawer"]');
+        if (!tracking) return;
+        tracking.dataset.sliding = "true";
+        if (gesture === "open") useWaftmailStore.setState({ sidebarCollapsed: false });
+      }
+      const width = Math.min(innerWidth * .84, 328);
+      const offset = Math.max(0, Math.min(width, gesture === "open" ? width - dx : dx));
+      tracking.style.setProperty("--drawer-offset", -offset + "px");
+      tracking.style.setProperty("--drawer-shade", String(1 - offset / width));
+    }
     function begin(event: TouchEvent) {
+      cancel();
       const first = event.touches[0];
       direction = first && first.clientX > window.innerWidth - 26 ? -1 : 1;
       const edge = first && (first.clientX < 26 || direction === -1);
-      start = edge && event.touches.length === 1 && !event.defaultPrevented ? first : null;
+      if (!first || event.touches.length !== 1 || event.defaultPrevented) return;
+      gesture = "back";
+      if (!edge) {
+        const el = event.target;
+        if (!(el instanceof Element) || !canSlide() || el.closest("input, textarea, select, [contenteditable=true]")) return;
+        const s = useWaftmailStore.getState();
+        if (!s.sidebarCollapsed && el.closest('[data-tour="sidebar"]')) {
+          gesture = "close";
+          direction = -1;
+        } else if (s.sidebarCollapsed && !s.selectedIds.length && !s.selectedThreadId &&
+          useMobileUI.getState().navigation.swipeSidebar !== false && el.closest('[data-waft-scroll="list"]')) {
+          gesture = "open";
+        } else return;
+      }
+      start = first;
     }
     function end(event: TouchEvent) {
       const touch = event.changedTouches[0];
       const s = useWaftmailStore.getState();
       const origin = start;
-      cancel();
+      const threshold = gesture === "open" ? useMobileUI.getState().navigation.swipeDistance ?? 68 : 68;
       if (!origin || !touch || event.defaultPrevented ||
-          direction * (touch.clientX - origin.clientX) < 68 || Math.abs(touch.clientY - origin.clientY) > 42) return;
-      if (needsBack()) back();
-      else if (direction === 1 && s.viewportWidth < NARROW_BREAKPOINT && s.sidebarCollapsed) s.toggleSidebar();
+          direction * (touch.clientX - origin.clientX) < threshold || Math.abs(touch.clientY - origin.clientY) > 42) return cancel();
+      if (tracking) return finish(canSlide());
+      start = null;
+      if (gesture !== "back") {
+        if (canSlide() && s.sidebarCollapsed === (gesture === "open")) s.toggleSidebar();
+      } else if (needsBack()) back();
+      else if (direction === 1 && canSlide() && s.sidebarCollapsed &&
+        useMobileUI.getState().navigation.swipeSidebar !== false) s.toggleSidebar();
     }
     window.addEventListener("touchstart", begin, { passive: true });
+    window.addEventListener("touchmove", move, { passive: true });
     window.addEventListener("touchend", end, { passive: true });
     window.addEventListener("touchcancel", cancel);
     return () => {
       portals?.disconnect();
       cleanups.forEach((cleanup) => cleanup());
       window.removeEventListener("touchstart", begin);
+      cancel();
+      window.removeEventListener("touchmove", move);
       window.removeEventListener("touchend", end);
       window.removeEventListener("touchcancel", cancel);
       history.length = 0;

@@ -7,19 +7,28 @@ use jni::{
 /// Tao installs a global Application reference before starting the Tauri runtime.
 /// Calls originate on Rust worker threads, including during background sync.
 pub(crate) fn call(method: &str, key: &str, value: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    // A JobService may be the first component started in a fresh process.
+    if let Some((vm, app)) = WORKER_CONTEXT.get() {
+        return invoke(vm, app.as_obj(), method, key, value);
+    }
     let context = ndk_context::android_context();
     const ERROR: &str = "Android 系统服务不可用，请稍后重试";
     // SAFETY: ndk-context points to the process JVM and a global reference held by Tao
     // for the full process lifetime. Neither reference is freed by this function.
     let vm = unsafe { JavaVM::from_raw(context.vm().cast()) }.map_err(|_| ERROR)?;
     let application = unsafe { JObject::from_raw(context.context().cast()) };
+    invoke(&vm, &application, method, key, value)
+}
+
+fn invoke(vm: &JavaVM, application: &JObject<'_>, method: &str, key: &str, value: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    const ERROR: &str = "Android 系统服务不可用，请稍后重试";
     let mut env = vm.attach_current_thread().map_err(|_| ERROR)?;
     let result: jni::errors::Result<Option<Vec<u8>>> = env.with_local_frame(8, |env| {
         let id = env.new_string(key)?;
         let data = env.byte_array_from_slice(value)?;
         let reply = env
             .call_method(
-                &application,
+                application,
                 method,
                 "(Ljava/lang/String;[B)[B",
                 &[JValue::Object(&id), JValue::Object(&data)],
@@ -111,4 +120,81 @@ pub(crate) async fn disconnect_android_push() -> Result<bool, String> {
     })
     .await
     .map_err(|_| "无法解除配对".to_owned())?
+}
+
+static WORKER_CONTEXT: std::sync::OnceLock<(JavaVM, jni::objects::GlobalRef)> = std::sync::OnceLock::new();
+
+// A cold job and an activity launched while it runs must share the same SQLite writer.
+pub(crate) fn open_mailbox(path: &std::path::Path) -> Result<crate::db::Database, String> {
+    static DATABASE: std::sync::Mutex<Option<crate::db::Database>> = std::sync::Mutex::new(None);
+    let mut slot = DATABASE.lock().map_err(|e| e.to_string())?;
+    if let Some(db) = slot.as_ref() { return Ok(db.clone()); }
+    let db = crate::db::Database::open(path)?;
+    crate::net_proxy::apply(&db.get_settings()?);
+    *slot = Some(db.clone());
+    Ok(db)
+}
+
+pub(crate) fn allowed(mode: &str, id: &str) -> bool {
+    call("syncAllowed", mode, id.as_bytes()).ok().flatten().is_some()
+}
+
+#[tauri::command(async)]
+pub(crate) fn android_sync_settings(action: String, options: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
+    if !matches!(action.as_str(), "read" | "save" | "retry" | "battery" | "test") {
+        return Err("无效的同步设置".into());
+    }
+    let data = if action == "test" { "✓".to_owned() } else { options.unwrap_or_default().to_string() };
+    let bytes = call("syncSettings", &action, data.as_bytes())?
+        .ok_or("无法读取同步设置")?;
+    serde_json::from_slice(&bytes).map_err(|_| "无法读取同步设置".into())
+}
+
+// Called only by the app's private JobService, never by web content. No window, tray,
+// draft recovery or send queue is started here.
+#[no_mangle]
+pub extern "system" fn Java_app_waftmail_android_WaftApplication_receiveScheduled(
+    mut env: jni::JNIEnv, app: JObject, directory: jni::objects::JString,
+) -> jni::sys::jint {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<i32, String> {
+        if WORKER_CONTEXT.get().is_none() {
+            let vm = env.get_java_vm().map_err(|e| e.to_string())?;
+            let global = env.new_global_ref(app).map_err(|e| e.to_string())?;
+            let _ = WORKER_CONTEXT.set((vm, global));
+        }
+        let data: String = env.get_string(&directory).map_err(|e| e.to_string())?.into();
+        let dir = std::path::PathBuf::from(data);
+        let path = dir.join("waftmail.sqlite");
+        if !path.is_file() { return Ok(0); }
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let db = open_mailbox(&path)?;
+        db.migrate_security_rules_v2_once()?;
+        db.ensure_security_ruleset(crate::security::SECURITY_RULESET_VERSION)?;
+        let attachments = dir.join("attachments");
+        let ids = db.sync_account_ids()?;
+        tauri::async_runtime::block_on(async {
+            use futures::{stream, StreamExt};
+            let jobs = stream::iter(ids.iter().filter(|id| allowed("scheduled", id)))
+                .map(|id| crate::mail::sync::scheduled_receive(&db, id, &attachments))
+                .buffer_unordered(3);
+            tokio::pin!(jobs);
+            let mut result = 0;
+            let timeout = tokio::time::sleep(std::time::Duration::from_secs(240));
+            tokio::pin!(timeout);
+            loop {
+                tokio::select! {
+                    _ = &mut timeout => return Ok(-1),
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {
+                        if !allowed("scheduled", "") { return Ok(-1); }
+                    }
+                    item = jobs.next() => match item {
+                        Some(Ok(_)) if result >= 0 => result += 1,
+                        Some(Err(_)) => result = -1,
+                        None => return Ok(result),
+                        _ => {}
+                    }
+                }
+            }
+        })
+    })).ok().and_then(Result::ok).unwrap_or(-1)
 }

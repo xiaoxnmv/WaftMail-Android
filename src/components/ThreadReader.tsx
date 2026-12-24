@@ -1,4 +1,4 @@
-import { isAndroid } from "@/lib/mobile";
+import { isAndroid, isMobile } from "@/lib/mobile";
 import { uiDiagnostic, uiText, useUiLanguage } from "@/i18n";
 import { escapeText, latestReplyMessage, type ComposeAction } from "@/lib/reply";
 import { openMailLink } from "@/lib/mailConfirmation";
@@ -27,6 +27,8 @@ import {
   ReplyAll,
   Forward,
   ImageOff,
+  FileImage,
+  FileText,
   Paperclip,
   KeyRound,
   Copy,
@@ -149,8 +151,9 @@ function AttachmentList({
       <div className="flex flex-wrap gap-2">
         {attachments.map((att) => {
           const working = busy.has(att.id);
+          const FileIcon = !isMobile ? Paperclip : canPreviewImage(att) ? FileImage : FileText;
           return (
-            <div key={att.id} className="group/att relative w-[232px] max-w-full">
+            <div key={att.id} data-reader-file className="group/att relative w-[232px] max-w-full">
               <button
                 type="button"
                 disabled={working}
@@ -166,7 +169,7 @@ function AttachmentList({
                   {working ? (
                     <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
                   ) : (
-                    <Paperclip className="w-4 h-4" />
+                    <FileIcon className="w-4 h-4" />
                   )}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -300,7 +303,7 @@ const MessageBodyBlock = memo(function MessageBodyBlock({
       )}
     >
       {/* Apple Mail 3-Line Single Header / Collapsible Multi-Message Header */}
-      <header
+      <header data-mail-header={isFlat ? "single" : "thread"}
         onClick={() => !isFlat && setExpanded((v) => !v)}
         className={cn(
           "flex items-start cursor-default",

@@ -1015,7 +1015,7 @@ export const MessageList = memo(function MessageList() {
 
       {/* Quiet Filter Chips Strip */}
       <div className="px-3 pb-2 border-b border-[var(--waftmail-border-subtle)] shrink-0">
-        <div ref={chipRow} className="relative flex items-center gap-1.5">
+        <div data-mail-filters ref={chipRow} className="relative flex items-center gap-1.5">
           <div ref={chipGroup} role="group" aria-label={uiText("邮件筛选")} className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"

@@ -91,6 +91,19 @@ export interface AccountProfileFields {
 export type NotificationPermissionState =
   | "notDetermined" | "denied" | "allowed" | "quiet" | "noBanners" | "noSound" | "unknown" | "unsupported";
 
+export interface AndroidSync {
+  enabled: boolean;
+  live: boolean;
+  minutes: number;
+  wifi: boolean;
+  excluded: string[];
+  scheduled: boolean;
+  pending: boolean;
+  last: number;
+  result: number;
+  failures?: number[];
+}
+
 interface MobilePreferences {
   introDone: boolean;
   tourDone: boolean;
@@ -106,6 +119,8 @@ export const api = {
   openNotificationSettings: () => invoke<void>("open_notification_settings"),
   printMail: (html: string) => invoke<void>("print_mail", { html }),
   takeNotificationTarget: () => invoke<string | null>("take_notification_target"),
+  androidSync: (action: "read" | "save" | "retry" | "battery" | "test", options?: AndroidSync) =>
+    invoke<AndroidSync>("android_sync_settings", { action, options }),
   androidPushStatus: () => invoke<string | null>("android_push_status"),
   pairAndroidPush: (origin: string, key: string) => invoke<void>("pair_android_push", { origin, key }),
   disconnectAndroidPush: () => invoke<boolean>("disconnect_android_push"),

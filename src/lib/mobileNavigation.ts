@@ -13,7 +13,7 @@ export type Shortcut = {
   accountId?: string;
   folderId?: string;
 };
-export type Navigation = Record<Placement, Shortcut[]>;
+export type Navigation = Record<Placement, Shortcut[]> & { swipeSidebar?: boolean; swipeDistance?: 44 | 68 | 96 };
 
 export function shortcut(target: Destination, id: string): Shortcut {
   return { id, target, icon: target, label: "", hidden: false };
@@ -32,6 +32,8 @@ export function readNavigation(raw: string | null): Navigation {
   if (!raw) return defaults;
   try {
     const saved = JSON.parse(raw);
+    if ([44, 68, 96].includes(saved?.swipeDistance)) defaults.swipeDistance = saved.swipeDistance;
+    if (typeof saved?.swipeSidebar === "boolean") defaults.swipeSidebar = saved.swipeSidebar;
     for (const bar of ["bottom", "sidebar"] as const) {
       if (!Array.isArray(saved?.[bar])) continue;
       const seen = new Set<string>();

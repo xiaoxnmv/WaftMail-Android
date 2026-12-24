@@ -28,6 +28,12 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    internal fun showSyncedMail() {
+        runOnUiThread {
+            browser?.get()?.evaluateJavascript("window.dispatchEvent(new Event('waftmail:synced'))", null)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         (application as WaftApplication).receiveTap(intent)
@@ -58,6 +64,7 @@ class MainActivity : TauriActivity() {
         super.onResume()
         val app = application as WaftApplication
         app.foreground = WeakReference(this)
+        app.jobs.ensure()
         WaftPush.refresh(app)
     }
 

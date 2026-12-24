@@ -151,10 +151,9 @@ export function App() {
       });
     };
     const showDelivery = (result: Pick<SendResponse, "outcome" | "detail">) => {
-      const options = isMobile ? { position: "top-center" as const, className: "delivery-pill" } : undefined;
-      if (result.outcome === "sent") toast.success(uiDiagnostic(result.detail), options);
-      else if (result.outcome === "uncertain") toast.warning(uiDiagnostic(result.detail), options);
-      else toast.error(uiDiagnostic(result.detail), options);
+      if (result.outcome === "sent") toast.success(uiDiagnostic(result.detail));
+      else if (result.outcome === "uncertain") toast.warning(uiDiagnostic(result.detail));
+      else toast.error(uiDiagnostic(result.detail));
     };
     const delivery = api.onDelivery(showDelivery);
     const aiConfigChanged = api.onAiConfigChanged((cfg) => useWaftmailStore.getState().setAiConfig(cfg));
@@ -280,9 +279,19 @@ export function App() {
       }).catch((error) => toast.error(uiDiagnostic(error))).finally(() => { readingTap = false; });
     };
     // A foreground FCM hint refreshes the existing view without changing the selection.
+    let checking = false;
     const onPush = () => {
-      if (isAndroid && !stopped) void api.syncAccount(null).then(() => refreshAll()).catch(() => {});
+      if (!isAndroid || stopped || checking) return;
+      checking = true;
+      const eligible = useWaftmailStore.getState().accounts.filter(a => a.provider !== "demo" && !a.needsReauth);
+      void Promise.allSettled(eligible.map(account => api.syncAccount(account.id)))
+        .then(() => { if (!stopped) return refreshAll(); })
+        .catch(() => {}).finally(() => { checking = false; });
     };
+    const onSynced = () => {
+      if (isAndroid && !stopped) void refreshAll().catch(() => {});
+    };
+    window.addEventListener("waftmail:synced", onSynced);
     window.addEventListener("waftmail:push", onPush);
     window.addEventListener("waftmail:notification", onNotification);
     const unsubscribeMobile = useMobileUI.subscribe((next, before) => {
@@ -290,10 +299,14 @@ export function App() {
     });
     onNotification();
     let trimTimer: number | undefined;
+    let hiddenAt = Date.now();
     const onVisibilityChange = () => {
       window.clearTimeout(trimTimer);
       trimTimer = undefined;
-      if (!document.hidden) onNotification();
+      if (!document.hidden) {
+        onNotification();
+        if (isAndroid && Date.now() - hiddenAt > 30_000) onPush();
+      } else hiddenAt = Date.now();
       if (document.visibilityState === "hidden") {
         trimTimer = window.setTimeout(() => {
           trimTimer = undefined;
@@ -302,6 +315,8 @@ export function App() {
         }, 15_000);
       }
     };
+    const reconnect = () => { if (!document.hidden) onPush(); };
+    window.addEventListener("online", reconnect);
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     // Hidden for a while: the backend asks whether this page can be released. It goes only
@@ -345,9 +360,11 @@ export function App() {
       void settingsRequested.then((off) => off());
       void composeRequested.then((off) => off());
       void accountSyncChanged.then((off) => off()).catch(() => {});
+      window.removeEventListener("waftmail:synced", onSynced);
       window.removeEventListener("waftmail:push", onPush);
       window.removeEventListener("waftmail:notification", onNotification);
       unsubscribeMobile();
+      window.removeEventListener("online", reconnect);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.clearTimeout(trimTimer);
       window.removeEventListener("resize", onResize);
@@ -548,11 +565,13 @@ export function App() {
 
           <MailConfirmation />
           <Toaster
-            position="bottom-right"
-            mobileOffset={isMobile ? { top: 12, left: 12, right: 12, bottom: 76 } : undefined}
+            position={isMobile ? "top-center" : "bottom-right"}
+            mobileOffset={isMobile ? { top: 12, left: 12, right: 12 } : undefined}
+            offset={isMobile ? { top: 12 } : undefined}
             richColors
             closeButton
             toastOptions={{
+              className: isMobile ? "mobile-toast" : undefined,
               style: {
                 borderRadius: "12px",
                 fontSize: "12.5px",

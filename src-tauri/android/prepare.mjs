@@ -12,7 +12,7 @@ if (!existsSync(join(pkg, "MainActivity.kt"))) {
   throw new Error("Run pnpm tauri android init --ci --skip-targets-install first.");
 }
 
-for (const name of ["WaftApplication.kt", "MainActivity.kt", "MailPrinter.kt"]) {
+for (const name of ["WaftApplication.kt", "MainActivity.kt", "MailPrinter.kt", "MailSyncJob.kt"]) {
   copyFileSync(join(root, name), join(pkg, name));
 }
 // Kept out of the app APK. Only the Android test variant packages these checks.

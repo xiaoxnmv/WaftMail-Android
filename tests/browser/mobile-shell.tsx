@@ -10,6 +10,13 @@ export { mount, clickLetter, state, reply, latestDraft } from "./unread-reader";
 
 api.getAiConfig = async () => ({ enabled: false, hasApiKey: false, providerPreset: "custom",
   baseUrl: "", model: "", autoAnalyzePhishing: false });
+let scheduled = { enabled: true, live: true, minutes: 15, wifi: false, excluded: [] as string[],
+  scheduled: true, pending: false, last: 0, result: 0 };
+api.androidSync = async (action, options) => {
+  if (action === "save" && options) scheduled = { ...options, scheduled: options.enabled };
+  return scheduled;
+};
+export function schedule() { return scheduled; }
 let preview: string | undefined;
 api.printMail = async (html: string) => { preview = html; };
 export function printPreview() { return preview; }
@@ -36,6 +43,18 @@ export function finishTour() {
 export function delivery() {
   return emit("waftmail://delivery", { outcome: "sent", detail: "Delivered fixture" });
 }
+export function longNotice() {
+  toast.error("暂时无法完成同步，请检查邮箱服务器设置后再重新连接。", {
+    description: "very-long-address-" + "mailbox".repeat(12) + "@example.test",
+    duration: Infinity,
+    action: { label: "重新连接并同步邮箱", onClick: () => {} },
+  });
+}
+export function notices() {
+  toast.message("Settings saved");
+  toast.error("Mailbox offline");
+  toast.warning("Try again");
+}
 export function dismissDelivery() { toast.dismiss(); }
 export function configureChat() {
   useWaftmailStore.getState().setAiConfig({ enabled: true, providerPreset: "custom",
@@ -50,6 +69,15 @@ export function navigate(role: string) {
   return useWaftmailStore.getState().selectFolder(role);
 }
 export function folder() { return useWaftmailStore.getState().activeFolderRole; }
+export function swipe(selector: string, from: number, to: number, dy = 0, cancel = false) {
+  const target = document.querySelector(selector)!;
+  for (const [name, clientX, clientY] of [["touchstart", from, 240], ["touchmove", to, 240 + dy], [cancel ? "touchcancel" : "touchend", to, 240 + dy]] as const) {
+    const event = new Event(name, { bubbles: true });
+    const touches = [{ clientX, clientY }];
+    Object.assign(event, { touches, changedTouches: touches });
+    target.dispatchEvent(event);
+  }
+}
 export function edgeBack() {
   for (const [name, clientX] of [["touchstart", 8], ["touchend", 125]] as const) {
     const event = new Event(name, { bubbles: true });

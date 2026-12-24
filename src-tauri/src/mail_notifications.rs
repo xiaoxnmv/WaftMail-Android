@@ -44,6 +44,16 @@ pub(crate) fn in_use(_app: &AppHandle) -> bool {
     })
 }
 
+#[cfg(target_os = "android")]
+pub(crate) fn announce_scheduled(db: &Database) {
+    let pending = db.take_new_inbox();
+    if pending.count == 0 { return; }
+    let Ok(settings) = db.get_settings() else { return };
+    if !settings.new_mail_notifications { return; }
+    let target = db.new_inbox_letter(&pending).ok().flatten().map(|m| m.thread_id).unwrap_or_default();
+    let _ = crate::android::call("showNewMail", &target, message(&settings.language).as_bytes());
+}
+
 /// Returns whether this sync round has handed off its notification to the platform.
 pub(crate) fn announce(app: &AppHandle, db: &Database) -> bool {
     let pending = db.take_new_inbox();

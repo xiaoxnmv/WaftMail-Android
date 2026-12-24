@@ -52,6 +52,19 @@ for (const engine of availableEngines()) {
       await until("document.querySelector('.mobile-settings-close').getBoundingClientRect().height >= 44");
       await click(".mobile-settings-close");
       await until("!document.querySelector('.waft-settings')");
+      await click(".mobile-tabs button:nth-child(5)");
+      await until("!!document.querySelector('.waft-settings')");
+      await click(".waft-settings > aside button:first-of-type");
+      await click(".mobile-sync > button");
+      await until("!!document.querySelector('.mobile-sync select:enabled')");
+      await read("(() => {const s = document.querySelector('.mobile-sync select'); s.value='30'; s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+      await until("fixture.schedule().minutes === 30");
+      await click(".mobile-sync fieldset:not(:disabled) > label:first-child input:enabled");
+      await until("!fixture.schedule().enabled && !document.querySelector('.mobile-sync select')");
+      await click(".mobile-sync fieldset:not(:disabled) > label:first-child input:enabled");
+      await until("fixture.schedule().enabled && fixture.schedule().minutes === 30");
+      await click(".mobile-settings-close");
+      await until("!document.querySelector('.waft-settings')");
       await read("fixture.configureChat();void 0");
       await click(".mobile-tabs button:nth-child(4)");
       await until("!!document.querySelector('.mobile-chat textarea')");
@@ -75,15 +88,57 @@ for (const engine of availableEngines()) {
       await read("fixture.edgeBack();void 0");
       await until("fixture.folder() === 'inbox'");
       await read("fixture.delivery();void 0");
-      await until("!!document.querySelector('[data-y-position=top][data-x-position=center] .delivery-pill')");
-      await until("(() => { const box = document.querySelector('.delivery-pill').getBoundingClientRect();" +
+      await until("!!document.querySelector('[data-y-position=top][data-x-position=center] .mobile-toast')");
+      await until("(() => { const box = document.querySelector('.mobile-toast').getBoundingClientRect();" +
         "return box.top >= 0 && box.top < 60 && Math.abs(box.x + box.width / 2 - innerWidth / 2) < 2; })()");
       await read("fixture.dismissDelivery();void 0");
+      await until("!document.querySelector('[data-sonner-toast]')");
+      await read("fixture.notices();void 0");
+      await until("document.querySelectorAll('[data-y-position=top][data-x-position=center] .mobile-toast').length === 3");
+      await delay(420);
+      assert.equal(await read("getComputedStyle(document.querySelector('.mobile-toast [data-close-button]')).position"), "static");
+      assert.equal(await read("!!document.querySelector('[data-y-position=bottom] [data-sonner-toast]')"), false);
+      assert.equal(await read(`Array.from(document.querySelectorAll('.mobile-bar button')).every(b => {
+        const r = b.getBoundingClientRect();
+        return b.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+      })`), true);
+      await read("fixture.dismissDelivery();void 0");
+      for (const width of [320, 360, 430, 390]) {
+        await until("!document.querySelector('[data-sonner-toast]')");
+        await page.evaluate("frame.width=" + width + ";void 0");
+        await until("innerWidth === " + width);
+        await read("fixture.longNotice();void 0");
+        await until("!!document.querySelector('.mobile-toast [data-button]')");
+        await delay(450);
+        const fits = await read(`(() => {
+          const pill = document.querySelector(".mobile-toast");
+          const rect = selector => pill.querySelector(selector).getBoundingClientRect();
+          const box = pill.getBoundingClientRect();
+          const action = rect("[data-button]"), close = rect("[data-close-button]"), text = rect("[data-content]");
+          return [box.left >= 0 && box.right <= innerWidth, pill.scrollWidth <= pill.clientWidth,
+            text.width > innerWidth / 2, action.top >= text.bottom, action.bottom <= box.bottom + 1,
+            close.left >= text.right, close.right <= box.right, close.width >= 32,
+            pill.querySelector("[data-content]").scrollWidth <= pill.querySelector("[data-content]").clientWidth];
+        })()`);
+        assert.deepEqual(fits, Array(fits.length).fill(true));
+        await click(".mobile-toast [data-close-button]");
+      }
       await read("fixture.replayTour();void 0");
       await until("!!document.querySelector('[data-tour-card] [role=status]')");
       await until("document.querySelector('[data-tour-card]').getBoundingClientRect().bottom < document.querySelector('.mobile-bar').getBoundingClientRect().top");
       await read("fixture.finishTour();void 0");
       await until("!document.querySelector('[data-tour-card]')");
+      const swipe = (from, to, dy = 0, cancel = false) => read(
+        "fixture.swipe('[data-waft-scroll=list]'," + [from, to, dy, cancel].join(",") + ");void 0");
+      const opened = "!!document.querySelector('.mobile-scrim')";
+      await swipe(80, 200, 130);
+      await swipe(80, 200, 0, true);
+      await swipe(80, 106);
+      assert.equal(await read(opened), false);
+      await swipe(80, 200);
+      await until(opened);
+      await read("fixture.swipe('aside .mobile-links', 240, 65);void 0");
+      await until("!" + opened);
       await click(".mobile-bar > button:first-child");
       await until("!!document.querySelector('.mobile-links')");
       await click(".mobile-scrim");
@@ -117,15 +172,22 @@ for (const engine of availableEngines()) {
       assert.deepEqual(await read(names), initial);
       await click('[data-tab-index="0"] .mobile-row button:nth-child(4)');
       await click('[data-tab-index="0"] .mobile-row button:nth-child(5)');
+      await click(".mobile-segments button:last-child");
+      await read("(() => {const s = document.querySelector('.mobile-swipe-setting select'); s.value='96'; s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+      await click(".mobile-swipe-setting input");
       await click(".mobile-picker > .mobile-section-title button:last-child");
       await until("fixture.navigation().bottom[0].hidden");
       assert.equal(await read("fixture.navigation().bottom[0].target"), "todos");
       assert.equal(await read("fixture.navigation().sidebar[0].target"), "inbox");
       await until("document.querySelectorAll('.mobile-tabs button').length === 4");
+      assert.equal(await read("fixture.navigation().swipeSidebar"), false);
+      assert.equal(await read("fixture.navigation().swipeDistance"), 96);
+      await swipe(80, 200);
+      assert.equal(await read(opened), false);
       await read("fixture.clickLetter(1);void 0");
       await until("fixture.state().rendered.includes('Unread sample Bravo')");
       assert.equal(await read("!!document.querySelector('[data-tour=list]')"), false);
-      for (const width of [320, 390]) {
+      for (const width of [320, 360, 430, 390]) {
         await page.evaluate("frame.width=" + width + ";void 0");
         await until("innerWidth === " + width + " && !!document.querySelector('[data-reader-toolbar]')");
         await delay(240);
