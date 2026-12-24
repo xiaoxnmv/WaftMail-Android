@@ -214,19 +214,10 @@
 [data-window-platform="mobile"] [data-tour-card] { max-width: calc(100vw - 28px); max-height: 90vh; overflow-y: auto; }
 @media (max-width: 740px) {
   [data-window-platform="mobile"] [data-ignore-keyboard]:has(> [role="dialog"]) { padding: 7px; }
+  [data-window-platform="mobile"] [data-ignore-keyboard]:has(> .waft-settings) { padding: 0; }
   [data-window-platform="mobile"] .waft-settings {
-    flex-direction: column; height: 100%; max-height: 100%; border-radius: 15px;
+    height: 100%; max-height: 100%; border-radius: 0; border: none;
   }
-  [data-window-platform="mobile"] .waft-settings > aside {
-    width: 100%; overflow-x: auto; padding: 5px; border: none;
-  }
-  [data-window-platform="mobile"] .waft-settings > aside > div:first-child { display: flex; }
-  [data-window-platform="mobile"] .waft-settings > aside > div:last-child { display: none; }
-  [data-window-platform="mobile"] .waft-settings > aside button {
-    width: auto; white-space: nowrap; flex-shrink: 0; min-height: 42px;
-  }
-  [data-window-platform="mobile"] .waft-settings > div { min-height: 0; }
-  [data-window-platform="mobile"] .waft-settings > div > div { padding-inline: 12px; }
   [data-window-platform="mobile"] .waft-settings input { min-width: 0; }
 }
 
@@ -407,3 +398,51 @@
   .mobile-chat textarea { height: 32px; }
   .chat-log { padding-block: 2px; }
 }
+
+
+/* Mobile preferences use a single navigation stack even on wide tablets. */
+[data-window-platform="mobile"] .waft-settings { max-width: 600px; }
+[data-window-platform="mobile"] .waft-settings > div { min-height: 0; }
+[data-window-platform="mobile"] .waft-settings > div > [data-settings-header] {
+  padding: 8px 16px; height: auto; min-height: 66px; gap: 8px;
+}
+[data-settings-header] h3 { flex: 1; font-size: 18px; line-height: 1.3; }
+[data-settings-header="home"] h3 { font-size: 25px; padding-inline-start: 4px; }
+.settings-up {
+  display: grid; place-items: center; width: 44px; height: 44px; margin-inline-start: -10px;
+  border-radius: 50%; color: var(--waftmail-accent-text); flex: none;
+}
+[data-settings-header] + .waftmail-scroll {
+  padding: 4px 16px max(28px, env(safe-area-inset-bottom)); overscroll-behavior: contain;
+}
+.settings-directory { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.settings-directory > div, .settings-mailbox {
+  background: var(--waftmail-settings-card); border-radius: 17px; overflow: hidden;
+  box-shadow: var(--waftmail-settings-card-shadow);
+}
+.settings-directory button {
+  position: relative; display: flex; align-items: center; gap: 12px; width: 100%;
+  padding: 10px 14px; min-height: 55px; text-align: start; font-size: 15px;
+  color: var(--waftmail-ink); line-height: 1.4; transition: background-color .13s ease;
+}
+.settings-directory button + button::before {
+  content: ""; position: absolute; inset: 0 0 auto 58px; height: 1px; background: var(--waftmail-border);
+}
+.settings-directory > div button > svg:first-child {
+  color: var(--row-color, var(--waftmail-accent-text)); width: 32px; height: 32px;
+  padding: 6px; background: color-mix(in srgb, currentColor 11%, transparent); border-radius: 10px;
+}
+[data-settings-to=notifications] { --row-color: #cd721b; }
+[data-settings-to=storage], [data-settings-to=translation] { --row-color: #159988; }
+[data-settings-to=ai] { --row-color: #9170df; }
+[data-settings-to=general], [data-settings-to=shortcuts] { --row-color: var(--waftmail-ink-2); }
+.settings-directory svg { flex: none; }
+.settings-directory button > svg:last-child { color: var(--waftmail-ink-3); }
+.settings-directory button > span:not(.settings-avatar) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.settings-directory small { color: var(--waftmail-ink-2); font-size: 13px; }
+.settings-directory .settings-mailbox { padding-block: 17px; }
+.settings-avatar { display: grid; place-items: center; width: 46px; height: 46px; background: var(--waftmail-wash); border-radius: 50%; }
+.settings-mailbox :is(strong, small) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.settings-mailbox strong { font-size: 17px; font-weight: 600; margin-bottom: 2px; }
+.settings-directory button:active, .settings-up:active { background: var(--waftmail-settings-control-hover); }
+.settings-directory button:focus-visible { outline: 2px solid var(--waftmail-accent); outline-offset: -3px; }

@@ -1664,6 +1664,8 @@
   "短距离": "Short",
   "标准距离": "Standard",
   "长距离": "Long",
+  "邮件设置": "Mail",
+  "收件与通知": "Delivery & notifications",
   "在邮件列表右滑打开侧栏": "Swipe right on the mail list to open the sidebar",
   "自定义导航": "Customize navigation",
   "底部导航": "Bottom bar",

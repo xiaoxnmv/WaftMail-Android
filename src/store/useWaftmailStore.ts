@@ -43,6 +43,7 @@ import type {
 } from "@/types/mail";
 
 export type SettingsTab =
+  | "home"
   | "general"
   | "accounts"
   | "reading"
@@ -1688,7 +1689,7 @@ export const useWaftmailStore = create<WaftmailState>((set, get) => ({
     const wasOpen = get().settingsOpen;
     set((s) => ({
       settingsOpen: open,
-      settingsTab: tab ?? s.settingsTab,
+      settingsTab: tab ?? (open && isMobile ? "home" : s.settingsTab),
     }));
     if (open && !wasOpen) get().pushFocus("settings");
     else if (!open && wasOpen) get().popFocus();

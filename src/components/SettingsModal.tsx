@@ -21,6 +21,11 @@ import { ModalDialog } from "@/components/ModalDialog";
 import {
   X,
   ChevronLeft,
+  ChevronRight,
+  HardDrive,
+  Bell,
+  Mail,
+  LayoutGrid,
   Sliders,
   Terminal,
   User,
@@ -190,6 +195,10 @@ function AccountStoragePanel({ accounts, days }: { accounts: Account[]; days?: n
 }
 
 type NavId =
+  | "home"
+  | "mail"
+  | "storage"
+  | "notifications"
   | "general"
   | "accounts"
   | "contacts"
@@ -249,6 +258,7 @@ function PageArrival({
 }
 
 function normalizeTab(t: SettingsTab): NavId {
+  if (isMobile && t === "home") return "home";
   if (t === "privacy") return "reading";
   if (t === "aiReply" || t === "aiTodos") return "ai";
   if (
@@ -997,6 +1007,33 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
     setAiDetail(null);
   };
 
+  // The phone menu keeps its scroll position when returning from a nested page.
+  const trail = useRef<{ tab: NavId; top: number }[]>([]);
+  const restore = useRef<{ top: number; from?: NavId }>({ top: 0 });
+  function visit(next: NavId) {
+    if (isMobile) {
+      trail.current.push({ tab, top: scrollArea.current?.scrollTop ?? 0 });
+      restore.current = { top: 0 };
+    }
+    setTab(next);
+  }
+  function goBack() {
+    if (isMobile && tab === "ai" && aiDetail) return closeAiDetail(false);
+    const previous = isMobile && trail.current.pop();
+    if (!previous) return setSettingsOpen(false);
+    restore.current = { top: previous.top, from: tab };
+    setTab(previous.tab);
+  }
+  useLayoutEffect(() => {
+    const area = scrollArea.current;
+    if (!isMobile || !settingsOpen || !area) return;
+    const { top, from } = restore.current;
+    area.scrollTop = top;
+    const target = from && area.querySelector<HTMLElement>('[data-settings-to="' + from + '"]');
+    if (target) target.focus({ preventScroll: true });
+    restore.current = { top: 0 };
+  }, [tab, settingsOpen]);
+
   // AI configuration draft state
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiPreset, setAiPreset] = useState("deepseek");
@@ -1010,7 +1047,9 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
 
   useEffect(() => {
     if (!settingsOpen) return;
-    setTab(normalizeTab(settingsTab));
+    const page = normalizeTab(settingsTab);
+    trail.current = isMobile && page !== "home" ? [{ tab: "home", top: 0 }] : [];
+    setTab(page);
     if (settingsTab === "ai" || settingsTab === "aiReply" || settingsTab === "aiTodos") setAiPane("assistant");
     setAiDetail(settingsTab === "aiReply" ? "reply" : settingsTab === "aiTodos" ? "todos" : null);
     setAiTestResult(null);
@@ -1129,6 +1168,88 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
     { id: "about", label: uiText("关于"), icon: Info },
   ];
 
+  const selectedId = useWaftmailStore(s => s.activeAccountId);
+  const mailbox = accounts.find(a => a.id === selectedId) ?? accounts[0];
+  if (isMobile) navItems.push(
+    { id: "home", label: uiText("设置"), icon: Sliders },
+    { id: "mail", label: uiText("邮件设置"), icon: Mail },
+    { id: "notifications", label: uiText("收件与通知"), icon: Bell },
+    { id: "storage", label: uiText("本地存储"), icon: HardDrive },
+  );
+  function menuRow(id: NavId, summary?: string) {
+    const item = navItems.find(n => n.id === id)!;
+    const Icon = item.icon;
+    return <button type="button" key={id} data-settings-to={id} onClick={() => visit(id)}>
+      <Icon size={20} aria-hidden />
+      <span>{item.label}</span>
+      {summary && <small>{summary}</small>}
+      <ChevronRight size={17} aria-hidden />
+    </button>;
+  }
+
+  const markReadRow = (
+    <SettingsToggleRow
+      title={uiText("打开邮件时自动标为已读")}
+      checked={settings.markReadOnOpen}
+      onChange={(v) =>
+        void updateSettings({ markReadOnOpen: v })
+      }
+    />
+  );
+  const notifyRow = (
+    <SettingsToggleRow
+      title={uiText("新邮件通知")}
+      description={uiText("Waft 在后台时通过系统提醒新邮件")}
+      checked={settings.newMailNotifications}
+      onChange={(v) => void updateSettings({ newMailNotifications: v })}
+    />
+  );
+  const mailActions = (
+    <SettingsCard>
+      <SettingsToggleRow
+        title={uiText("回复后自动归档会话")}
+        description={uiText("发送回复后将当前会话移出收件箱，保持收件箱清空")}
+        checked={settings.archiveAfterReply}
+        onChange={(v) =>
+          void updateSettings({ archiveAfterReply: v })
+        }
+      />
+      <SettingsToggleRow
+        title={uiText("移至废纸篓前显示确认")}
+        checked={settings.confirmBeforeTrash}
+        onChange={(v) =>
+          void updateSettings({ confirmBeforeTrash: v })
+        }
+      />
+    </SettingsCard>
+  );
+  const storageControls = <>
+    <SettingsCard>
+      <SettingsSelectRow
+        title={uiText("同步邮件范围")}
+        description={uiText("只下载这段时间内收到的邮件，已下载的邮件会保留")}
+        value={syncRangeValue(settings.syncWindowDays)}
+        onChange={(value) => void changeSyncRange(syncRangeDays(value))}
+        options={syncRangeOptions(settings.syncWindowDays)}
+      />
+    </SettingsCard>
+    <AccountStoragePanel accounts={accounts} days={settings.syncWindowDays} />
+  </>;
+  const storageSummary = <>
+    <div className="flex items-center justify-between px-4 py-2.5 text-[13px]">
+      <span className="text-[var(--waftmail-ink)]">{uiText("本地已索引邮件")}</span>
+      <span className="text-[var(--waftmail-ink-2)] tabular-nums">
+        {uiText("{0} 封", cacheStats[0])}
+      </span>
+    </div>
+    <div className="flex items-center justify-between px-4 py-2.5 text-[13px]">
+      <span className="text-[var(--waftmail-ink)]">{uiText("本地正文缓存")}</span>
+      <span className="text-[var(--waftmail-ink-2)] tabular-nums">
+        {formatBytes(cacheStats[1])}
+      </span>
+    </div>
+  </>;
+
   const zoomValue = String(settings.textZoom);
   const zoomOptions = [
     { value: "0.9", label: uiText("较小 (90%)") },
@@ -1180,13 +1301,13 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
   return (
     <ModalDialog
       open={settingsOpen}
-      onOpenChange={setSettingsOpen}
+      onOpenChange={open => { if (!open) goBack(); }}
       label={uiText("Waft 设置")}
       backdropClassName="z-[220] bg-black/32"
       panelClassName="waft-settings w-full max-w-[820px] h-[590px] max-h-[86vh] flex overflow-hidden rounded-[18px] border border-[var(--waftmail-border-strong)] bg-[var(--waftmail-settings-bg)] shadow-[var(--waftmail-modal-shadow)]"
     >
             {/* macOS System Settings Sidebar */}
-            <aside className="w-[196px] shrink-0 border-r border-[var(--waftmail-border)] bg-[var(--waftmail-settings-sidebar)] px-2.5 pt-4 pb-3 flex flex-col justify-between select-none">
+            {!isMobile && <aside className="w-[196px] shrink-0 border-r border-[var(--waftmail-border)] bg-[var(--waftmail-settings-sidebar)] px-2.5 pt-4 pb-3 flex flex-col justify-between select-none">
               <div className="space-y-0.5">
                 {navItems.map((item) => {
                   const Icon = item.icon;
@@ -1229,11 +1350,17 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
               <div className="px-2.5 text-[11px] text-[var(--waftmail-ink-3)] tabular-nums">
                 {uiText("Waft · {0} 个账号", accounts.length)}
               </div>
-            </aside>
+            </aside>}
 
             {/* Clean macOS Form Canvas */}
             <div className="flex-1 flex flex-col min-w-0 bg-[var(--waftmail-settings-bg)]">
-              <div className={cn("px-7 flex items-center justify-between shrink-0", isMobile ? "h-14" : "h-12")}>
+              <div data-settings-header={isMobile ? tab : undefined}
+                className="px-7 flex items-center justify-between shrink-0 h-12">
+                {isMobile && tab !== "home" && (
+                  <button type="button" className="settings-up" aria-label={uiText("返回")} onClick={goBack}>
+                    <ChevronLeft size={24} />
+                  </button>
+                )}
                 <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-[var(--waftmail-ink)]">
                   {navItems.find((n) => n.id === tab)?.label}
                 </h3>
@@ -1255,11 +1382,58 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
               <div ref={scrollArea} className="flex-1 overflow-y-auto waftmail-scroll px-7 pb-7 pt-1">
                   <motion.div
                     key={tab}
-                    initial={{ opacity: 0.92, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
+                    data-settings-page={isMobile ? tab : undefined}
+                    initial={isMobile ? { opacity: 0.7, x: restore.current.from ? -14 : 14 } : { opacity: 0.92, y: 4 }}
+                    animate={{ opacity: 1, y: 0, x: 0 }}
                     transition={{ duration: 0.14, ease: EASE_APPLE }}
                     className="space-y-5"
                   >
+                    {tab === "home" && (
+                      <nav className="settings-directory" aria-label={uiText("设置")}>
+                        <button type="button" data-settings-to="accounts" className="settings-mailbox" onClick={() => visit("accounts")}>
+                          <span className="settings-avatar">{mailbox ? <AccountIcon account={mailbox} size={32} /> : <User size={26} />}</span>
+                          <span>
+                            <strong>{mailbox ? mailboxName(mailbox, settings.accountOrganization) : uiText("账号")}</strong>
+                            <small>{mailbox?.email ?? uiText("添加邮箱账号")}</small>
+                          </span>
+                          <ChevronRight size={18} aria-hidden />
+                        </button>
+                        <div>
+                          {menuRow("general")}
+                          {menuRow("mail")}
+                          {menuRow("notifications")}
+                          {menuRow("storage", formatBytes(cacheStats[1]))}
+                        </div>
+                        <div>
+                          {menuRow("contacts")}
+                          {menuRow("ai")}
+                          {menuRow("translation")}
+                        </div>
+                        <div>
+                          {menuRow("shortcuts")}
+                          {menuRow("about", updater.version ?? undefined)}
+                        </div>
+                      </nav>
+                    )}
+                    {tab === "mail" && <>
+                      <nav className="settings-directory" aria-label={uiText("邮件设置")}>
+                        <div>{menuRow("reading")}{menuRow("compose")}</div>
+                      </nav>
+                      <SettingsCard>{markReadRow}</SettingsCard>
+                      {mailActions}
+                    </>}
+                    {tab === "notifications" && (
+                      <SettingsCard>
+                        {notifyRow}
+                        <NotificationPermissionRow />
+                        {isAndroid && <AndroidSyncSettings />}
+                        {isAndroid && <AndroidPushSettings />}
+                      </SettingsCard>
+                    )}
+                    {tab === "storage" && <>
+                      <SettingsCard>{storageSummary}</SettingsCard>
+                      {storageControls}
+                    </>}
                     {tab === "general" && (
                       <>
                         <SettingsCard>
@@ -1298,22 +1472,9 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                               { value: "list", label: uiText("紧凑单行") },
                             ]}
                           />
-                          <SettingsToggleRow
-                            title={uiText("打开邮件时自动标为已读")}
-                            checked={settings.markReadOnOpen}
-                            onChange={(v) =>
-                              void updateSettings({ markReadOnOpen: v })
-                            }
-                          />
-                          <SettingsToggleRow
-                            title={uiText("新邮件通知")}
-                            description={uiText("Waft 在后台时通过系统提醒新邮件")}
-                            checked={settings.newMailNotifications}
-                            onChange={(v) => void updateSettings({ newMailNotifications: v })}
-                          />
-                          <NotificationPermissionRow />
-                          {isAndroid && <AndroidSyncSettings />}
-                          {isAndroid && <AndroidPushSettings />}
+                          {!isMobile && markReadRow}
+                          {!isMobile && notifyRow}
+                          {!isMobile && <NotificationPermissionRow />}
                           {USES_DOCK && isTauri() && (
                             <SettingsToggleRow
                               title={uiText("在屏幕顶部显示登录验证码")}
@@ -1324,27 +1485,13 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                           )}
                         </SettingsCard>
 
-                        <SettingsCard>
-                          <SettingsToggleRow
-                            title={uiText("回复后自动归档会话")}
-                            description={uiText("发送回复后将当前会话移出收件箱，保持收件箱清空")}
-                            checked={settings.archiveAfterReply}
-                            onChange={(v) =>
-                              void updateSettings({ archiveAfterReply: v })
-                            }
-                          />
-                          <SettingsToggleRow
-                            title={uiText("移至废纸篓前显示确认")}
-                            checked={settings.confirmBeforeTrash}
-                            onChange={(v) =>
-                              void updateSettings({ confirmBeforeTrash: v })
-                            }
-                          />
-                        </SettingsCard>
-
+                        {!isMobile && mailActions}
                         {isMobile ? (
-                          <button type="button" className="mobile-accent"
-                            onClick={() => useMobileUI.setState({ editing: "bottom" })}>{uiText("自定义导航")}</button>
+                          <div className="settings-directory"><div>
+                            <button type="button" onClick={() => useMobileUI.setState({ editing: "bottom" })}>
+                              <LayoutGrid size={20} /><span>{uiText("自定义导航")}</span><ChevronRight size={17} />
+                            </button>
+                          </div></div>
                         ) : <SettingsCard>
                           <SettingsToggleRow
                             title={uiText("关闭窗口后继续在后台收信")}
@@ -1856,7 +2003,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                     )}
 
                     {tab === "translation" && (
-                      <TranslationSettings onOpenAi={() => setTab("ai")} />
+                      <TranslationSettings onOpenAi={() => visit("ai")} />
                     )}
 
                     {tab === "shortcuts" && (
@@ -2254,16 +2401,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                           </PressButton>
                         </div>
 
-                        <SettingsCard>
-                          <SettingsSelectRow
-                            title={uiText("同步邮件范围")}
-                            description={uiText("只下载这段时间内收到的邮件，已下载的邮件会保留")}
-                            value={syncRangeValue(settings.syncWindowDays)}
-                            onChange={(value) => void changeSyncRange(syncRangeDays(value))}
-                            options={syncRangeOptions(settings.syncWindowDays)}
-                          />
-                        </SettingsCard>
-                        <AccountStoragePanel accounts={accounts} days={settings.syncWindowDays} />
+                        {!isMobile && storageControls}
                         <WebDavSettings />
                       </>
                     )}
@@ -2296,18 +2434,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                               </PressButton>
                             </div>
                           )}
-                          <div className="flex items-center justify-between px-4 py-2.5 text-[13px]">
-                            <span className="text-[var(--waftmail-ink)]">{uiText("本地已索引邮件")}</span>
-                            <span className="text-[var(--waftmail-ink-2)] tabular-nums">
-                              {uiText("{0} 封", cacheStats[0])}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between px-4 py-2.5 text-[13px]">
-                            <span className="text-[var(--waftmail-ink)]">{uiText("本地正文缓存")}</span>
-                            <span className="text-[var(--waftmail-ink-2)] tabular-nums">
-                              {formatBytes(cacheStats[1])}
-                            </span>
-                          </div>
+                          {!isMobile && storageSummary}
                         </SettingsCard>
 
                         <SettingsCard>

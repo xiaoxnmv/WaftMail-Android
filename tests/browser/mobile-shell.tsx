@@ -8,6 +8,8 @@ import { api } from "@/lib/tauri";
 import { useWaftmailStore } from "@/store/useWaftmailStore";
 export { mount, clickLetter, state, reply, latestDraft } from "./unread-reader";
 
+api.listAllowedImageSenders = async () => [];
+api.getCacheStats = async () => [3, 12345];
 api.getAiConfig = async () => ({ enabled: false, hasApiKey: false, providerPreset: "custom",
   baseUrl: "", model: "", autoAnalyzePhishing: false });
 let scheduled = { enabled: true, live: true, minutes: 15, wifi: false, excluded: [] as string[],

@@ -54,7 +54,9 @@ await withWebView(async evaluate => {
   await find(evaluate, 'input[placeholder="Add a to-do"]');
   await backTo(evaluate, inbox);
   await click(evaluate, '.mobile-tabs button:nth-child(5)');
+  await click(evaluate, "[data-settings-to=notifications]");
   await find(evaluate, ".waft-settings", "Background push");
+  await backTo(evaluate, "[data-settings-page=home]");
   await backTo(evaluate, inbox);
   assert.equal(await evaluate(() => !!document.querySelector(".waft-settings")), false);
   await openEditor(evaluate);
