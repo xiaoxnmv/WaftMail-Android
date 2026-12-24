@@ -9,6 +9,7 @@ import {
 } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { uiText, useUiLanguage } from "@/i18n";
+import { isMobile } from "@/lib/mobile";
 import { shouldStartTour, useFirstRun } from "@/lib/firstRun";
 import { useWaftmailStore } from "@/store/useWaftmailStore";
 import { EASE_APPLE, SPRING_GENTLE } from "@/lib/motion";
@@ -59,12 +60,12 @@ function tourSteps(): TourStep[] {
   return [
     {
       id: "sidebar",
-      anchor: "sidebar",
+      anchor: isMobile ? "mobile-menu" : "sidebar",
       side: "right",
       align: "start",
       reach: -6,
-      title: uiText("邮箱和文件夹都在左边"),
-      body: uiText(
+      title: isMobile ? uiText("展开侧栏") : uiText("邮箱和文件夹都在左边"),
+      body: isMobile ? uiText("点左下角的菜单切换邮箱、查看文件夹或添加邮箱。") : uiText(
         "点最上面的名称可以切换邮箱，也可以选「全部邮箱」合在一起看。下面是收件箱、星标、草稿这些文件夹。"
       ),
     },
@@ -75,7 +76,7 @@ function tourSteps(): TourStep[] {
       align: "start",
       reach: -6,
       title: uiText("邮件列在这里"),
-      body: uiText(
+      body: isMobile ? uiText("点邮件阅读，点发件人头像多选，批量归档、标为已读或删除。") : uiText(
         "最新的邮件排在最上面。把鼠标移到一封邮件上，可以直接归档、标为已读或删除。"
       ),
     },
@@ -97,7 +98,7 @@ function tourSteps(): TourStep[] {
       align: "start",
       reach: 5,
       title: uiText("「逐封处理」：一封一封清空收件箱"),
-      body: withKeys(
+      body: isMobile ? uiText("点工具栏归档、稍后处理或回复。处理完自动切换到下一封。") : withKeys(
         uiText("每次只看一封。按 {0} 归档、{1} 稍后处理、{2} 回复，处理完自动换下一封。"),
         "E",
         "L",
@@ -109,8 +110,9 @@ function tourSteps(): TourStep[] {
       side: "right",
       align: "center",
       reach: 0,
-      title: uiText("用键盘会更快"),
-      body: withKeys(
+      anchor: isMobile ? "mobile-features" : undefined,
+      title: isMobile ? uiText("自定义导航") : uiText("用键盘会更快"),
+      body: isMobile ? uiText("点右下角查看全部功能。可分别编辑底部导航和侧边栏，拖动调整顺序。") : withKeys(
         uiText("{0} 打开命令面板，可以搜索邮件、执行各种操作。{1} 写新邮件，{2} 打开设置。"),
         `${MOD}K`,
         "C",
@@ -119,7 +121,7 @@ function tourSteps(): TourStep[] {
     },
     {
       id: "account",
-      anchor: "add-account",
+      anchor: isMobile ? "mobile-menu" : "add-account",
       side: "right",
       align: "end",
       reach: 5,
@@ -182,7 +184,10 @@ function placeCard(
   const clampX = (x: number) =>
     Math.max(MARGIN, Math.min(vw - CARD_WIDTH - MARGIN, x));
   const clampY = (y: number) =>
-    Math.max(60, Math.min(vh - cardHeight - MARGIN, y));
+    Math.max(isMobile ? MARGIN : 60, Math.min(vh - cardHeight - MARGIN, y));
+  if (isMobile && target && target.y > vh * 0.7) {
+    return { left: clampX((vw - CARD_WIDTH) / 2), top: clampY(target.y - cardHeight - GAP) };
+  }
   if (!target) {
     return { left: clampX((vw - CARD_WIDTH) / 2), top: clampY(vh * 0.4 - cardHeight / 2) };
   }
@@ -238,11 +243,23 @@ function TourCard({
   const bodyId = useId();
 
   useLayoutEffect(() => {
-    const placed = placeCard(target, step, cardRef.current?.offsetHeight ?? 0);
-    setPosition((prev) =>
-      prev && prev.left === placed.left && prev.top === placed.top ? prev : placed
-    );
-    // Placed again whenever its target moves or its wording changes.
+    const card = cardRef.current;
+    if (!card) return;
+    const place = () => {
+      const placed = placeCard(target, step, card.offsetHeight);
+      setPosition((prev) =>
+        prev && prev.left === placed.left && prev.top === placed.top ? prev : placed
+      );
+    };
+    place();
+    // The OS permission row arrives asynchronously and can grow over the bottom bar.
+    const observer = new ResizeObserver(place);
+    observer.observe(card);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
   }, [target, step.id, title, primary]);
 
   useEffect(() => {
@@ -362,15 +379,23 @@ function Tour() {
     if (state.viewMode !== "inbox") state.setViewMode("inbox");
   }, []);
 
+  const sample = useRef<string | null>(null);
   // The reading pane says little while it is empty. Open a sample letter for it; a
   // newcomer's own mail is left untouched.
   useEffect(() => {
-    if (step.id !== "reader") return;
     const state = useWaftmailStore.getState();
+    if (step.id !== "reader") {
+      if (isMobile && sample.current && sample.current === state.selectedThreadId) void state.selectThread(null);
+      sample.current = null;
+      return;
+    }
     const first = state.threads[0];
     if (state.selectedThreadId || !first) return;
     const account = state.accounts.find((a) => a.id === first.accountId);
-    if (account?.provider === "demo") void state.selectThread(first.id);
+    if (account?.provider === "demo") {
+      sample.current = first.id;
+      void state.selectThread(first.id);
+    }
   }, [step.id]);
 
   useEffect(() => {
@@ -422,12 +447,12 @@ function Tour() {
   let onPrimary = next;
   if (isLast && hasOwnAccount) {
     title = uiText("可以开始了");
-    body = withKeys(uiText("想再看一遍，按 {0} 搜索「新手引导」。"), `${MOD}K`);
+    body = isMobile ? uiText("点左下角的菜单切换邮箱、查看文件夹或添加邮箱。") : withKeys(uiText("想再看一遍，按 {0} 搜索「新手引导」。"), `${MOD}K`);
     primary = uiText("开始使用");
     dismiss = null;
     onPrimary = close;
   } else if (isLast) {
-    body = hasDemo
+    body = isMobile ? uiText("添加邮箱后，邮件会同步到这台设备。也可以稍后再添加。") : hasDemo
       ? uiText(
           "现在看到的是示例邮件。登录后，你自己的邮件会同步到这台电脑上。支持 Gmail、Outlook、iCloud、QQ、163 等邮箱。"
         )

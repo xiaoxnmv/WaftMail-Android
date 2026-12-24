@@ -1,3 +1,5 @@
+import { isMobile } from "@/lib/mobile";
+import { useMobileUI } from "@/store/mobileUI";
 import { editAsNewFields, latestReplyMessage, replyFields, signatureHtml, type ComposeAction } from "@/lib/reply";
 import { readMessageBody, trimMessageBodyCache, warmMessageBody } from "@/lib/messageBody";
 import { senderChecks } from "@/lib/senderChecks";
@@ -833,7 +835,7 @@ export const useWaftmailStore = create<WaftmailState>((set, get) => ({
   activeFolderId: null,
   onlyUnread: false,
   hasAttachment: false,
-  sidebarCollapsed: savedLayout.sidebarCollapsed ?? false,
+  sidebarCollapsed: isMobile ? window.innerWidth < NARROW_BREAKPOINT : savedLayout.sidebarCollapsed ?? false,
   listWidth:
     typeof savedLayout.listWidth === "number"
       ? savedLayout.listWidth
@@ -1230,7 +1232,7 @@ export const useWaftmailStore = create<WaftmailState>((set, get) => ({
 
   toggleSidebar: () => {
     set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed }));
-    writeLayout({ sidebarCollapsed: get().sidebarCollapsed });
+    if (!isMobile) writeLayout({ sidebarCollapsed: get().sidebarCollapsed });
   },
 
   setListWidth: (w) => {
@@ -1243,7 +1245,10 @@ export const useWaftmailStore = create<WaftmailState>((set, get) => ({
     if (w === get().viewportWidth) return;
     set({
       viewportWidth: w,
-      sidebarCollapsed: w <= 740 ? true : get().sidebarCollapsed,
+      sidebarCollapsed: isMobile
+        ? (w < NARROW_BREAKPOINT) !== (get().viewportWidth < NARROW_BREAKPOINT)
+          ? w < NARROW_BREAKPOINT : get().sidebarCollapsed
+        : w <= 740 ? true : get().sidebarCollapsed,
     });
   },
 
@@ -1760,6 +1765,13 @@ export const useWaftmailStore = create<WaftmailState>((set, get) => ({
       draftId: partial?.draftId ?? "draft:" + crypto.randomUUID(),
       aiReply: partial?.aiReply ?? null,
     };
+    if (isMobile) {
+      if (!useMobileUI.getState().draft) {
+        useMobileUI.setState({ draft });
+        if (get().viewportWidth < NARROW_BREAKPOINT) set({ sidebarCollapsed: true });
+      }
+      return;
+    }
     void api
       .openComposeWindow(draft, draft.subject.trim() || composeWindowTitle(mode))
       .catch((e) => toast.error(uiDiagnostic(e)));

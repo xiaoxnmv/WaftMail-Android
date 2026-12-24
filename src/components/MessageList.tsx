@@ -237,7 +237,8 @@ const ThreadRow = memo(function ThreadRow({
           }
         }}
         onPointerDown={(e) => {
-          if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+          // A vertical finger gesture scrolls the list. Touch users can move selected mail in the toolbar.
+          if (e.pointerType === "touch" || e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
           if ((e.target as HTMLElement).closest("button")) return;
           const store = useWaftmailStore.getState();
           startThreadDrag(
@@ -418,7 +419,7 @@ const ThreadRow = memo(function ThreadRow({
         )}
 
         {/* Hover Quick Actions Pill with Slide-in */}
-        <div
+        <div data-mail-hover-actions
           onClick={(e) => e.stopPropagation()}
           className="opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-140 ease-[cubic-bezier(0.22,1,0.36,1)] flex items-center gap-0.5 absolute right-2 top-1.5 rounded-lg border border-[var(--waftmail-border)] bg-[var(--waftmail-surface)] px-1 py-0.5 shadow-[var(--waftmail-shadow-sm)]"
         >

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { uiText, useUiLanguage } from "@/i18n";
 import { api, type NotificationPermissionState } from "@/lib/tauri";
+import { isMobile } from "@/lib/mobile";
 import { PressButton } from "@/components/motion/PressButton";
 
 function permissionLabel(state: NotificationPermissionState) {
   switch (state) {
-    case "notDetermined": return uiText("允许系统通知，Waft 最小化时也能提醒你收新邮件。");
+    case "notDetermined": return isMobile
+      ? uiText("Waft 在后台时通过系统提醒新邮件")
+      : uiText("允许系统通知，Waft 最小化时也能提醒你收新邮件。");
     case "denied": return uiText("系统已关闭 Waft 的通知");
     case "allowed": return uiText("系统已允许 Waft 发送通知");
     case "noBanners": return uiText("系统已关闭通知横幅");
@@ -31,10 +34,15 @@ export function NotificationPermissionRow({ onboarding = false }: { onboarding?:
   }, []);
   useEffect(() => {
     void refresh();
+    const resume = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
     window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", resume);
     return () => {
       ++revision.current;
       window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [refresh]);
 

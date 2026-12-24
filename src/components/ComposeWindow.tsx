@@ -14,6 +14,7 @@ import { TextStyle } from "@tiptap/extension-text-style";
 import Color from "@tiptap/extension-color";
 import {
   Send,
+  ArrowLeft,
   Bold,
   Italic,
   Underline as UnderlineIcon,
@@ -40,6 +41,7 @@ import { incompleteAddress, withPendingAddresses } from "@/lib/recipientAddresse
 import { MailConfirmation } from "@/components/MailConfirmation";
 import { EASE_APPLE, TRANSITION_FAST } from "@/lib/motion";
 import { confirmMailAction } from "@/lib/mailConfirmation";
+import { useMobileUI } from "@/store/mobileUI";
 import { composeWindowTitle, reportComposeFinished, requestSettings } from "@/lib/composeWindow";
 import { extractComposeQuotedReply, quoteToInlineEditorHtml } from "@/lib/reply";
 import { appendQuotedHtml, appendQuotedText } from "@/lib/replyQuote";
@@ -150,7 +152,12 @@ export function ComposeWindowRoot() {
   );
 }
 
-function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
+export function ComposeWindow({ draft: compose, embedded = false }: { draft: ComposeDraft; embedded?: boolean }) {
+  const close = async () => {
+    if (embedded) useMobileUI.setState({ draft: null });
+    else await getCurrentWindow().destroy();
+  };
+  const report = embedded ? useWaftmailStore.getState().finishCompose : reportComposeFinished;
   const { accounts, aiConfig, settings } = useWaftmailSelect("accounts", "aiConfig", "settings");
 
   const [accountId, setAccountId] = useState(compose.accountId);
@@ -194,6 +201,9 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
   const checkingDraft = useRef(false);
 
   const editor = useEditor({
+    // The lazy mobile composer can stay suspended past TipTap's abandoned-render timeout.
+    // Create its editor on commit so saved drafts always read from a live schema.
+    immediatelyRender: !embedded,
     extensions: [
       StarterKit.configure({ link: false, underline: false }),
       Underline,
@@ -201,7 +211,7 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
       TextStyle,
       Color,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
-      Placeholder.configure({ placeholder: uiText("输入正文内容…（支持 {0} 发送）", SEND_SHORTCUT) }),
+      Placeholder.configure({ placeholder: embedded ? uiText("输入正文内容…") : uiText("输入正文内容…（支持 {0} 发送）", SEND_SHORTCUT) }),
     ],
     content: initialContent.editorHtml || "",
     onUpdate: () => setRevision((n) => n + 1),
@@ -320,8 +330,42 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
     dirty.current ||
     (initial.current !== null && draftFingerprint(latestBuildRequest.current()) !== initial.current);
 
-  // Closing the window (its close button, ⌘W, or an update restart) keeps what was written.
+  const leave = async () => {
+    if (filesInProgress.current) {
+      toast.info(uiText("附件正在读取，请稍后关闭窗口"));
+      return;
+    }
+    if (submitting.current || checkingDraft.current) return;
+    if (!changed()) return close();
+    submitting.current = true;
+    window.clearTimeout(timer.current);
+    try {
+      await persist(true);
+      await close();
+    } catch (e) {
+      toast.error(uiDiagnostic(e));
+    } finally {
+      submitting.current = false;
+    }
+  };
+
+  // A mobile composer shares the inbox webview. Flush the ordered save queue on backgrounding.
   useEffect(() => {
+    if (embedded) {
+      const back = () => { void leave(); };
+      const flush = () => {
+        if (document.hidden && !submitting.current && changed()) {
+          window.clearTimeout(timer.current);
+          void persist(true).catch((e) => toast.error(uiDiagnostic(e)));
+        }
+      };
+      window.addEventListener("waftmail:compose-back", back);
+      document.addEventListener("visibilitychange", flush);
+      return () => {
+        window.removeEventListener("waftmail:compose-back", back);
+        document.removeEventListener("visibilitychange", flush);
+      };
+    }
     const win = getCurrentWindow();
     let stopped = false;
     let unlisten: (() => void) | undefined;
@@ -362,6 +406,7 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
 
   // Name the window after the message, as it reads in the Window menu and when switching windows.
   useEffect(() => {
+    if (embedded) return;
     const title = subject.trim() || composeWindowTitle(compose.mode);
     const timer = window.setTimeout(() => void getCurrentWindow().setTitle(title).catch(() => {}), 250);
     return () => window.clearTimeout(timer);
@@ -587,13 +632,13 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
         delaySeconds
       );
       // The main window offers the undo and archives the conversation if asked to.
-      await reportComposeFinished({
+      await report({
         kind: "queued",
         ...receipt,
         isReply: compose.mode === "reply" || compose.mode === "replyAll",
         threadId: request.threadId ?? null,
       }).catch(() => {});
-      await getCurrentWindow().destroy();
+      await close();
     } catch (e) {
       toast.error(uiDiagnostic(e));
       submitting.current = false;
@@ -611,9 +656,9 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
     try {
       await saves.current.catch(() => undefined);
       if (compose.draftId) {
-        await reportComposeFinished({ kind: "discarded", draftId: compose.draftId }).catch(() => {});
+        await report({ kind: "discarded", draftId: compose.draftId }).catch(() => {});
       }
-      await getCurrentWindow().destroy();
+      await close();
     } catch (e) {
       toast.error(uiDiagnostic(e));
       submitting.current = false;
@@ -628,8 +673,8 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
     window.clearTimeout(timer.current);
     try {
       await persist(true);
-      await reportComposeFinished({ kind: "saved" }).catch(() => {});
-      await getCurrentWindow().destroy();
+      await report({ kind: "saved" }).catch(() => {});
+      await close();
     } catch (e) {
       toast.error(uiDiagnostic(e));
       submitting.current = false;
@@ -664,6 +709,7 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
 
   return (
     <div
+      data-mobile-compose={embedded || undefined}
       onDragOverCapture={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
@@ -692,6 +738,10 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
           IS_MAC ? "pl-[84px]" : "pl-4"
         )}
       >
+        {embedded && (
+          <button type="button" className="mr-2 grid size-10 place-items-center" onClick={() => void leave()}
+            aria-label={uiText("返回")}><ArrowLeft size={20} /></button>
+        )}
         <span className="pointer-events-none truncate text-[13px] font-semibold text-[var(--waftmail-ink)]">
           {composeWindowTitle(compose.mode)}
         </span>
@@ -699,7 +749,7 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
 
       {compose.replyNotice && <p className="px-4 pt-2 text-xs text-[var(--waftmail-amber)]">{compose.replyNotice}</p>}
       {/* Addressing Rows */}
-      <div className="max-h-[48vh] shrink-0 overflow-y-auto waftmail-scroll px-4 py-1.5 divide-y divide-[var(--waftmail-border-subtle)] border-b border-[var(--waftmail-border-subtle)] text-[12.5px]">
+      <div data-compose-addresses className="max-h-[48vh] shrink-0 overflow-y-auto waftmail-scroll px-4 py-1.5 divide-y divide-[var(--waftmail-border-subtle)] border-b border-[var(--waftmail-border-subtle)] text-[12.5px]">
         <div className="flex items-center gap-2 py-1.5">
           <span className="w-12 text-[var(--waftmail-ink-3)]">{uiText("发件人")}</span>
           <Popover.Root open={fromPickerOpen} onOpenChange={setFromPickerOpen}>
@@ -800,6 +850,7 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
       {/* Body */}
       <div className="relative flex-1 min-h-0 flex flex-col">
       <div
+        data-compose-editor
         data-has-reply-quote={quote ? "true" : undefined}
         onPasteCapture={(e) => {
           const { files, types } = e.clipboardData;
@@ -908,6 +959,7 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
       <AnimatePresence initial={false}>
         {attachments.length > 0 && (
           <motion.div
+            data-compose-attachments
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
@@ -944,6 +996,7 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
         {aiOpen && (
           <motion.div
             key="compose-ai-drawer"
+            data-compose-tools
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
@@ -958,7 +1011,7 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
                 </div>
                 <button
                   type="button"
-                  onClick={() => void requestSettings("ai")}
+                  onClick={() => embedded ? useWaftmailStore.getState().setSettingsOpen(true, "ai") : void requestSettings("ai")}
                   className="text-[11px] font-medium text-[var(--waftmail-ink-3)] hover:text-[var(--waftmail-ink)] cursor-default"
                 >
                   {aiUsable ? aiConfig?.model : uiText("未配置")}
@@ -1126,7 +1179,7 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
       </AnimatePresence>
 
       {/* Formatting & Send Toolbar */}
-      <div className="px-3 py-2 border-t border-[var(--waftmail-border-subtle)] flex flex-wrap items-center gap-2 bg-[var(--waftmail-list-bg)]">
+      <div data-compose-toolbar className="px-3 py-2 border-t border-[var(--waftmail-border-subtle)] flex flex-wrap items-center gap-2 bg-[var(--waftmail-list-bg)]">
         <div className="flex items-center gap-0.5 whitespace-nowrap">
           <PressButton
             size="icon"
@@ -1241,7 +1294,7 @@ function ComposeWindow({ draft: compose }: { draft: ComposeDraft }) {
             className="rounded-full px-4"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>{uiText("发送 ({0})", SEND_SHORTCUT)}</span>
+            <span>{embedded ? uiText("发送") : uiText("发送 ({0})", SEND_SHORTCUT)}</span>
           </PressButton>
         </div>
       </div>

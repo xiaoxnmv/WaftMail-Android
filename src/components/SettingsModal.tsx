@@ -1,3 +1,6 @@
+import { isAndroid, isMobile } from "@/lib/mobile";
+import { AndroidPushSettings } from "./AndroidPushSettings";
+import { useMobileUI } from "@/store/mobileUI";
 import { uiDiagnostic, uiText, useUiLanguage } from "@/i18n";
 import { normalizeUiLanguage, UI_LANGUAGES } from "@/i18n/languages";
 import {
@@ -199,7 +202,7 @@ type NavId =
 
 
 /** macOS keeps a running app in the Dock; elsewhere a closed window goes to the tray. */
-const USES_DOCK = typeof navigator !== "undefined" && /^Mac/i.test(navigator.platform);
+const USES_DOCK = !isMobile && typeof navigator !== "undefined" && /^Mac/i.test(navigator.platform);
 
 type AiDetail = "reply" | "todos";
 
@@ -1179,7 +1182,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
       onOpenChange={setSettingsOpen}
       label={uiText("Waft 设置")}
       backdropClassName="z-[220] bg-black/32"
-      panelClassName="w-full max-w-[820px] h-[590px] max-h-[86vh] flex overflow-hidden rounded-[18px] border border-[var(--waftmail-border-strong)] bg-[var(--waftmail-settings-bg)] shadow-[var(--waftmail-modal-shadow)]"
+      panelClassName="waft-settings w-full max-w-[820px] h-[590px] max-h-[86vh] flex overflow-hidden rounded-[18px] border border-[var(--waftmail-border-strong)] bg-[var(--waftmail-settings-bg)] shadow-[var(--waftmail-modal-shadow)]"
     >
             {/* macOS System Settings Sidebar */}
             <aside className="w-[196px] shrink-0 border-r border-[var(--waftmail-border)] bg-[var(--waftmail-settings-sidebar)] px-2.5 pt-4 pb-3 flex flex-col justify-between select-none">
@@ -1303,6 +1306,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                             onChange={(v) => void updateSettings({ newMailNotifications: v })}
                           />
                           <NotificationPermissionRow />
+                          {isAndroid && <AndroidPushSettings />}
                           {USES_DOCK && isTauri() && (
                             <SettingsToggleRow
                               title={uiText("在屏幕顶部显示登录验证码")}
@@ -1331,7 +1335,10 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                           />
                         </SettingsCard>
 
-                        <SettingsCard>
+                        {isMobile ? (
+                          <button type="button" className="mobile-accent"
+                            onClick={() => useMobileUI.setState({ editing: "bottom" })}>{uiText("自定义导航")}</button>
+                        ) : <SettingsCard>
                           <SettingsToggleRow
                             title={uiText("关闭窗口后继续在后台收信")}
                             description={
@@ -1379,7 +1386,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                             checked={settings.startMinimized}
                             onChange={(v) => void updateSettings({ startMinimized: v })}
                           />
-                        </SettingsCard>
+                        </SettingsCard>}
                       </>
                     )}
 

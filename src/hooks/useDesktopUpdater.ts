@@ -1,3 +1,4 @@
+import { isMobile } from "@/lib/mobile";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -59,6 +60,7 @@ export function useDesktopUpdater(saveOpenDraft: () => Promise<boolean>) {
     if (!isTauri()) return;
     let active = true;
     void getVersion().then((value) => { if (active) setVersion(value); }).catch(() => {});
+    if (isMobile) return () => { active = false; };
     void invoke<Target | null>("desktop_update_target")
       .then((value) => { if (active) setTarget(value); })
       .catch(() => {});

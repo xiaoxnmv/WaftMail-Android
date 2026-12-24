@@ -1,3 +1,5 @@
+import { isMobile } from "@/lib/mobile";
+import { restoreMobilePreferences } from "@/store/mobileUI";
 import { uiDiagnostic, uiText, useUiLanguage } from "@/i18n";
 import { Component, StrictMode, lazy, Suspense, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,11 +11,14 @@ import { loadSettings, restoreView } from "@/store/useWaftmailStore";
 import { parseReleasedView } from "@/lib/releasedView";
 import { applyWindowsAppearance } from "@/lib/windowsAppearance";
 import "./styles/index.css";
+import "./styles/mobile.css";
 
 const App = lazy(() => import("./App"));
 
 applyWindowsAppearance(document.documentElement, navigator.platform);
-if (/^Linux/i.test(navigator.platform)) {
+if (isMobile) {
+  document.documentElement.dataset.windowPlatform = "mobile";
+} else if (/^Linux/i.test(navigator.platform)) {
   document.documentElement.dataset.windowPlatform = "linux";
 }
 
@@ -64,7 +69,7 @@ class AppErrorBoundary extends Component<
 // Taken once however often the effect below runs (React runs it twice in development).
 let handedOver: Promise<ReturnType<typeof parseReleasedView>> | undefined;
 const takeHandedOverView = () =>
-  (handedOver ??= api.takeReleasedView().then(parseReleasedView, () => null));
+  isMobile ? Promise.resolve(null) : (handedOver ??= api.takeReleasedView().then(parseReleasedView, () => null));
 
 function StartupGate() {
   useUiLanguage();
@@ -76,6 +81,7 @@ function StartupGate() {
       // The page this one replaces, if it was released in the background, left its view.
       takeHandedOverView(),
       loadSettings().catch(() => {}),
+      restoreMobilePreferences(),
     ]).then(
       ([result, released]) => {
         if (cancelled) return;

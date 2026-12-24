@@ -361,7 +361,7 @@ export function MailTodos({ accountId, showCompleted, onShowCompleted }: {
                     })()}
                     {!editing && (
                       <div className="flex shrink-0 items-center">
-                        <button type="button" onClick={() => setEditingId(item.id)} aria-label={uiText("修改待办")}
+                        <button data-edit-todo type="button" onClick={() => setEditingId(item.id)} aria-label={uiText("修改待办")}
                           title={uiText("修改待办")}
                           className="grid h-7 w-7 place-items-center rounded-lg text-[var(--waftmail-ink-3)] opacity-0 transition-opacity duration-150 hover:bg-[var(--waftmail-wash-strong)] hover:text-[var(--waftmail-ink)] group-hover:opacity-100 focus-visible:opacity-100">
                           <Pencil className="h-3 w-3" />

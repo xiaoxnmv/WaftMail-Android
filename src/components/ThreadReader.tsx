@@ -1,3 +1,4 @@
+import { isAndroid } from "@/lib/mobile";
 import { uiDiagnostic, uiText, useUiLanguage } from "@/i18n";
 import { escapeText, latestReplyMessage, type ComposeAction } from "@/lib/reply";
 import { openMailLink } from "@/lib/mailConfirmation";
@@ -183,6 +184,7 @@ function AttachmentList({
               <button
                 type="button"
                 disabled={working}
+                data-save-attachment
                 title={uiText("保存至下载")}
                 aria-label={uiText("保存至下载")}
                 onClick={() => void track([att.id], () => saveAttachments([att]))}
@@ -319,7 +321,8 @@ const MessageBodyBlock = memo(function MessageBodyBlock({
 
         <div className="min-w-0 flex-1">
           {/* Line 1: Sender + Email + Timestamp */}
-          <div className="flex items-center justify-between gap-2 min-h-[20px]">
+          <div data-message-heading={expanded || isFlat ? "open" : "closed"}
+            className="flex items-center justify-between gap-2 min-h-[20px]">
             <div className={cn("flex items-center gap-2 min-w-0", (msg.isDraft || msg.isSent) && "flex-wrap gap-y-1")}>
               <span
                 className={cn(
@@ -332,6 +335,7 @@ const MessageBodyBlock = memo(function MessageBodyBlock({
               {msg.from.email && msg.from.name && (
                 <button
                   type="button"
+                  data-sender-address
                   title={uiText("点击复制发件人邮箱")}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -418,7 +422,7 @@ const MessageBodyBlock = memo(function MessageBodyBlock({
                 { mode: "replyAll", title: uiText("全部回复这封邮件"), Icon: ReplyAll },
                 { mode: "forward", title: uiText("转发这封邮件"), Icon: Forward },
               ] as const).map(({ mode, title, Icon }) => (
-                <button key={mode} type="button" title={title} aria-label={title}
+                <button data-message-reply key={mode} type="button" title={title} aria-label={title}
                   onClick={(e) => { e.stopPropagation(); onReply(mode, msg); }}
                   className={cn(
                     "inline-flex size-7 items-center justify-center rounded-md text-[var(--waftmail-ink-2)] hover:bg-[var(--waftmail-wash)] hover:text-[var(--waftmail-ink)] focus-visible:outline-2 focus-visible:outline-[var(--waftmail-accent)]",
@@ -500,6 +504,7 @@ const MessageBodyBlock = memo(function MessageBodyBlock({
             transition={TRANSITION_BASE}
           >
             <div
+              data-message-body={isFlat ? "single" : "thread"}
               className={cn(
                 "space-y-3",
                 isFlat ? "pt-1 pb-6" : "px-4 pb-4 pl-[56px]"
@@ -950,7 +955,7 @@ export const ThreadReader = memo(function ThreadReader({
   }, [translationSummary.status, translationSummary.error]);
 
   const searchPillButton = (
-    <PressButton
+    <PressButton data-reader-search
       size="icon"
       tooltip={uiText("搜索")}
       shortcut={PRIMARY_MODIFIER + "K"}
@@ -966,7 +971,7 @@ export const ThreadReader = memo(function ThreadReader({
   );
 
   const backButton = isOverlay && onCloseOverlay && (
-    <PressButton
+    <PressButton data-reader-back
       size="icon"
       tooltip={uiText("返回列表")}
       onClick={onCloseOverlay}
@@ -1189,20 +1194,7 @@ export const ThreadReader = memo(function ThreadReader({
       .join(", ");
     const dateText = new Date(lastMessage.date).toLocaleString(locale);
 
-    const iframe = document.createElement("iframe");
-    iframe.setAttribute("sandbox", "allow-same-origin allow-modals");
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-    document.body.appendChild(iframe);
-
-    const doc = iframe.contentDocument;
-    if (doc) {
-      doc.open();
-      doc.write(`<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: "><title>${escapeHtml(
+    const html = `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: "><title>${escapeHtml(
         summary.subject || "Waft"
       )}</title><style>
         body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;color:#18181c;padding:28px 34px;line-height:1.6;font-size:13.5px;}
@@ -1223,7 +1215,30 @@ export const ThreadReader = memo(function ThreadReader({
           </div>
         </div>
         <div>${sanitizedBody}</div>
-      </body></html>`);
+      </body></html>`;
+    if (isAndroid) {
+      try {
+        await api.printMail(html);
+      } catch (error) {
+        toast.error(uiDiagnostic(error));
+      }
+      return;
+    }
+
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("sandbox", "allow-same-origin allow-modals");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentDocument;
+    if (doc) {
+      doc.open();
+      doc.write(html);
       doc.close();
       for (const link of doc.querySelectorAll("a[data-waftmail-link],area[data-waftmail-link]")) {
         link.setAttribute("href", link.getAttribute("data-waftmail-link")!);
@@ -1256,7 +1271,7 @@ export const ThreadReader = memo(function ThreadReader({
         defaultTarget={defaultTargetLang}
       />
       {/* Apple Mail Tahoe Liquid Glass Top Toolbar */}
-      <div
+      <div data-reader-toolbar
         data-tauri-drag-region="deep"
         className={cn(
           "h-[52px] shrink-0 px-4 flex items-center justify-between gap-2 transition-all duration-200 z-20",
@@ -1269,7 +1284,7 @@ export const ThreadReader = memo(function ThreadReader({
         <div className="flex items-center gap-2 min-w-0">
           {backButton}
 
-          <PressButton
+          <PressButton data-reader-compose
             size="icon"
             tooltip={uiText("写邮件")}
             shortcut="C"
@@ -1280,7 +1295,7 @@ export const ThreadReader = memo(function ThreadReader({
           </PressButton>
 
           {/* Compact Triage Pill: Archive | Snooze | Trash */}
-          <div className="waftmail-liquid-pill px-0.5 shrink-0">
+          <div data-reader-triage className="waftmail-liquid-pill px-0.5 shrink-0">
             <PressButton
               size="icon"
               tooltip={uiText("归档")}
@@ -1336,7 +1351,7 @@ export const ThreadReader = memo(function ThreadReader({
 
         {/* Right: Quick Action Pill [Reply | Star | AI] + Standalone ••• More Glass Button */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="waftmail-liquid-pill px-1 gap-0.5 shrink-0">
+          <div data-reader-replies className="waftmail-liquid-pill px-1 gap-0.5 shrink-0">
             <PressButton
               size="icon"
               tooltip={uiText("回复")}
@@ -1412,7 +1427,7 @@ export const ThreadReader = memo(function ThreadReader({
           {/* Reader actions menu */}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
-              <PressButton
+              <PressButton data-reader-more
                 size="icon"
                 tooltip={uiText("更多操作")}
                 className="waftmail-liquid-pill w-8 h-8 p-0 justify-center text-[var(--waftmail-ink-2)] hover:text-[var(--waftmail-ink)] hover:bg-[var(--waftmail-liquid-hover)]"
@@ -1730,6 +1745,7 @@ export const ThreadReader = memo(function ThreadReader({
         {previewAttachment && (
           <motion.div
             key="att-backdrop"
+            data-attachment-preview
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -1739,6 +1755,8 @@ export const ThreadReader = memo(function ThreadReader({
           >
             <motion.div
               key="att-sheet"
+              role="dialog"
+              aria-label={previewAttachment.filename}
               initial={{ opacity: 0, scale: 0.96, y: 8 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 6 }}

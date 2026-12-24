@@ -1,3 +1,5 @@
+import { isMobile } from "@/lib/mobile";
+import { MobileSidebarLinks, closeDrawer } from "./MobileNavigation";
 import { uiDiagnostic, uiText, useUiLanguage } from "@/i18n";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -317,7 +319,7 @@ export function Sidebar({ updater }: { updater: DesktopUpdater }) {
               <ContextMenu.Trigger asChild>
                 <button
                   type="button"
-                  onClick={() => void selectFolder("label", folder.id)}
+                  onClick={() => { if (isMobile) closeDrawer(); void selectFolder("label", folder.id); }}
                   data-drop-folder={folder.id}
                   data-drop-account={folder.accountId}
                   data-drop-name={folderPath(folder)}
@@ -501,6 +503,7 @@ export function Sidebar({ updater }: { updater: DesktopUpdater }) {
                 type="button"
                 onClick={() => {
                   setAccountMenuOpen(false);
+                  if (isMobile) closeDrawer();
                   void selectAccount(null);
                 }}
                 className={cn(
@@ -532,6 +535,7 @@ export function Sidebar({ updater }: { updater: DesktopUpdater }) {
                     type="button"
                     onClick={() => {
                       setAccountMenuOpen(false);
+                      if (isMobile) closeDrawer();
                       void selectAccount(acc.id);
                     }}
                     className={cn(
@@ -596,7 +600,7 @@ export function Sidebar({ updater }: { updater: DesktopUpdater }) {
           </button>
         )}
 
-        {SYSTEM_FOLDERS.map((item) => {
+        {isMobile ? <MobileSidebarLinks /> : SYSTEM_FOLDERS.map((item) => {
           const Icon = item.icon;
           // Going through the inbox one message at a time still counts as being in the inbox.
           const active = !showTodos && activeFolderRole === item.role && activeFolderId === null;

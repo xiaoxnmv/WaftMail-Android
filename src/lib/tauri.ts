@@ -1,3 +1,4 @@
+import { isAndroid } from "@/lib/mobile";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -90,10 +91,24 @@ export interface AccountProfileFields {
 export type NotificationPermissionState =
   | "notDetermined" | "denied" | "allowed" | "quiet" | "noBanners" | "noSound" | "unknown" | "unsupported";
 
+interface MobilePreferences {
+  introDone: boolean;
+  tourDone: boolean;
+  navigation: import("@/lib/mobileNavigation").Navigation | null;
+}
+
 export const api = {
+  getMobilePreferences: () => invoke<MobilePreferences>("get_mobile_preferences"),
+  saveMobilePreferences: (change: Partial<MobilePreferences>) =>
+    invoke<void>("save_mobile_preferences", { change }),
   notificationPermission: () => invoke<NotificationPermissionState>("notification_permission"),
   requestNotificationPermission: () => invoke<NotificationPermissionState>("request_notification_permission"),
   openNotificationSettings: () => invoke<void>("open_notification_settings"),
+  printMail: (html: string) => invoke<void>("print_mail", { html }),
+  takeNotificationTarget: () => invoke<string | null>("take_notification_target"),
+  androidPushStatus: () => invoke<string | null>("android_push_status"),
+  pairAndroidPush: (origin: string, key: string) => invoke<void>("pair_android_push", { origin, key }),
+  disconnectAndroidPush: () => invoke<boolean>("disconnect_android_push"),
   getStartupIssue: () => invoke<StartupIssue | null>("get_startup_issue"),
   getAgentAccess: () => invoke<AgentAccessStatus>("get_agent_access"),
   saveAgentAccess: (access: AgentAccess) =>
@@ -423,7 +438,7 @@ export const api = {
   saveAttachmentToDownloads: (attachmentId: string) =>
     invoke<SavedFile>("save_attachment_to_downloads", { attachmentId }),
   /** Shows saved files selected in Finder, Explorer or the desktop's file manager. */
-  revealFiles: (paths: string[]) => revealItemInDir(paths),
+  revealFiles: (paths: string[]) => isAndroid ? invoke<void>("open_downloads") : revealItemInDir(paths),
   unsubscribeMessage: (messageId: string) =>
     invoke<UnsubscribeOutcome>("unsubscribe_message", { messageId }),
   exportMessageEml: (messageId: string) =>

@@ -1,3 +1,7 @@
+import { isAndroid, isMobile } from "@/lib/mobile";
+import { useMobileUI } from "@/store/mobileUI";
+import { MobileNavigation, closeDrawer } from "@/components/MobileNavigation";
+import { useMobileBack } from "@/hooks/useMobileBack";
 import { uiDiagnostic, uiText, useUiLanguage } from "@/i18n";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
@@ -10,6 +14,7 @@ import { ThreadReader } from "@/components/ThreadReader";
 import { FlowView } from "@/components/FlowView";
 import { useFirstRun } from "@/lib/firstRun";
 
+const MobileComposer = lazy(() => import("@/components/ComposeWindow").then((m) => ({ default: m.ComposeWindow })));
 const MailTodos = lazy(() =>
   import("@/components/MailTodos").then((m) => ({ default: m.MailTodos }))
 );
@@ -107,8 +112,12 @@ export function App() {
     showCompletedTodos,
   };
 
-  useHotkeys(updater.installing);
-  useEffect(installDesktopContextMenu, []);
+  const draft = useMobileUI((s) => s.draft);
+  const sidebarClosed = useWaftmailStore((s) => s.sidebarCollapsed);
+  const drawer = isMobile && isNarrow;
+  useMobileBack();
+  useHotkeys(updater.installing || !!draft);
+  useEffect(() => isMobile ? undefined : installDesktopContextMenu(), []);
 
   useEffect(() => {
     if (settingsOpen) setSettingsLoaded(true);
@@ -154,7 +163,7 @@ export function App() {
     // stands. Asked for only once this page is listening; from then on it hears them itself.
     const composeRequested = onComposeRequested(composeAsked);
     void Promise.all([delivery, syncListening, composeRequested])
-      .then(() => api.takeMissedEvents())
+      .then(() => isMobile ? null : api.takeMissedEvents())
       .then((missed) => {
         const deliveries = Array.isArray(missed?.deliveries) ? missed.deliveries : [];
         for (const result of deliveries) {
@@ -177,6 +186,7 @@ export function App() {
     });
     const settingsRequested = onSettingsRequested((tab) => {
       setSettingsOpen(true, tab as SettingsTab);
+      if (isMobile) return;
       void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
         const win = getCurrentWindow();
         await win.unminimize();
@@ -240,10 +250,49 @@ export function App() {
     // event before anyone listened; read the width once now so the layout matches it.
     onResize();
 
+    // A tap can start a cold activity or return to an existing editor. Never discard an
+    // open draft or navigate on the basis of a URL from an external intent.
+    let readingTap = false;
+    const onNotification = () => {
+      if (!isAndroid || stopped || readingTap || document.hidden || useMobileUI.getState().draft) return;
+      readingTap = true;
+      void booted.then(async (ready) => {
+        if (!ready || stopped) return;
+        const id = await api.takeNotificationTarget();
+        if (id === null || stopped) return;
+        const state = useWaftmailStore.getState();
+        const detail = id ? await api.getThreadDetail(id) : null;
+        if (stopped || useMobileUI.getState().draft) return;
+        closeDrawer();
+        state.setSettingsOpen(false);
+        state.setViewMode("inbox");
+        if (detail && state.accounts.some((a) => a.id === detail.summary.accountId)) {
+          await state.selectAccount(detail.summary.accountId);
+          if (useWaftmailStore.getState().activeAccountId === detail.summary.accountId) {
+            await state.selectThread(id);
+          }
+        } else {
+          await state.selectAccount(null);
+          await api.syncAccount(null);
+          await refreshAll();
+        }
+      }).catch((error) => toast.error(uiDiagnostic(error))).finally(() => { readingTap = false; });
+    };
+    // A foreground FCM hint refreshes the existing view without changing the selection.
+    const onPush = () => {
+      if (isAndroid && !stopped) void api.syncAccount(null).then(() => refreshAll()).catch(() => {});
+    };
+    window.addEventListener("waftmail:push", onPush);
+    window.addEventListener("waftmail:notification", onNotification);
+    const unsubscribeMobile = useMobileUI.subscribe((next, before) => {
+      if (before.draft && !next.draft) onNotification();
+    });
+    onNotification();
     let trimTimer: number | undefined;
     const onVisibilityChange = () => {
       window.clearTimeout(trimTimer);
       trimTimer = undefined;
+      if (!document.hidden) onNotification();
       if (document.visibilityState === "hidden") {
         trimTimer = window.setTimeout(() => {
           trimTimer = undefined;
@@ -295,6 +344,9 @@ export function App() {
       void settingsRequested.then((off) => off());
       void composeRequested.then((off) => off());
       void accountSyncChanged.then((off) => off()).catch(() => {});
+      window.removeEventListener("waftmail:push", onPush);
+      window.removeEventListener("waftmail:notification", onNotification);
+      unsubscribeMobile();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.clearTimeout(trimTimer);
       window.removeEventListener("resize", onResize);
@@ -368,12 +420,23 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <Tooltip.Provider>
         <div
+          data-mobile-shell={isMobile ? (drawer ? "drawer" : "wide") : undefined}
           inert={updater.installing}
           className="h-screen w-screen flex overflow-hidden bg-transparent text-[var(--waftmail-ink)]"
         >
-          <Sidebar updater={updater} />
+          {drawer && !sidebarClosed && (
+            <button type="button" aria-label={uiText("收起侧栏")} className="mobile-scrim" onClick={closeDrawer} />
+          )}
+          {(!drawer || !sidebarClosed) && <Sidebar updater={updater} />}
+          {isMobile && <MobileNavigation />}
+          {draft && (
+            <Suspense fallback={null}>
+              <MobileComposer key={draft.draftId} draft={draft} embedded />
+            </Suspense>
+          )}
 
-          <div className="flex-1 flex min-w-0 min-h-0 relative overflow-hidden">
+          <div inert={!!draft || (drawer && !sidebarClosed)}
+            className="flex-1 flex min-w-0 min-h-0 relative overflow-hidden">
             <AnimatePresence mode="wait" initial={false}>
               {viewMode === "flow" ? (
                 <motion.div
