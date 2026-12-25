@@ -65,6 +65,7 @@ class MainActivity : TauriActivity() {
         val app = application as WaftApplication
         app.foreground = WeakReference(this)
         app.jobs.ensure()
+        app.instant.restore()
         WaftPush.refresh(app)
     }
 

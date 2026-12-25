@@ -152,20 +152,96 @@ pub(crate) fn android_sync_settings(action: String, options: Option<serde_json::
     Ok(status)
 }
 
+fn worker_directory(
+    mut env: jni::JNIEnv, app: JObject, directory: jni::objects::JString,
+) -> Result<std::path::PathBuf, String> {
+    if WORKER_CONTEXT.get().is_none() {
+        let vm = env.get_java_vm().map_err(|e| e.to_string())?;
+        let global = env.new_global_ref(app).map_err(|e| e.to_string())?;
+        let _ = WORKER_CONTEXT.set((vm, global));
+    }
+    let data: String = env.get_string(&directory).map_err(|e| e.to_string())?.into();
+    Ok(data.into())
+}
+
+// The full Tauri client already runs a watcher per eligible account. At boot or
+// sticky restart there is no Activity. Transfer ownership as soon as the regular
+// background loop starts so that neither extra connections nor polling are needed.
+static CLIENT: std::sync::LazyLock<tokio::sync::watch::Sender<bool>> =
+    std::sync::LazyLock::new(|| tokio::sync::watch::channel(false).0);
+
+pub(crate) fn client_listening() {
+    CLIENT.send_replace(true);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_waftmail_android_WaftApplication_mailNetworkChanged(
+    _env: jni::JNIEnv, _app: JObject,
+) {
+    crate::net_proxy::network_changed();
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_waftmail_android_WaftApplication_listenForMail(
+    env: jni::JNIEnv, app: JObject, directory: jni::objects::JString,
+) -> jni::sys::jboolean {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<(), String> {
+        let mut client = CLIENT.subscribe();
+        if *client.borrow_and_update() { return Ok(()); }
+        let path = worker_directory(env, app, directory)?.join("waftmail.sqlite");
+        if !path.is_file() { return Err("未找到本地邮箱".into()); }
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let db = open_mailbox(&path)?;
+        let ids = db.sync_account_ids()?;
+        tauri::async_runtime::block_on(async {
+            let listeners = ids.iter().map(|id| listen_until_client_starts(&db, id));
+            tokio::select! {
+                _ = client.changed() => {}
+                _ = futures::future::join_all(listeners) => {}
+                _ = async {
+                    while allowed("listenerRunning", "") {
+                        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                    }
+                } => {}
+            }
+        });
+        Ok(())
+    }));
+    matches!(result, Ok(Ok(()))) as jni::sys::jboolean
+}
+
+async fn listen_until_client_starts(db: &crate::db::Database, id: &str) {
+    let tick = std::time::Duration::from_secs(5);
+    loop {
+        if !allowed("listener", id) {
+            tokio::time::sleep(tick).await;
+            continue;
+        }
+        let wake = tokio::sync::Notify::new();
+        let watch = crate::mail::watch::watch_events(db, id, &wake, || {
+            let _ = call("syncSettings", "retry", &[]);
+        });
+        tokio::pin!(watch);
+        loop {
+            tokio::select! {
+                _ = &mut watch => return, // unsupported or requires reauthentication
+                _ = wake.notified() => { let _ = call("inboxSignal", id, &[]); }
+                _ = tokio::time::sleep(tick) => {
+                    if !allowed("listener", id) { break; }
+                }
+            }
+        }
+    }
+}
+
 // Called only by the app's private JobService, never by web content. No window, tray,
 // draft recovery or send queue is started here.
 #[no_mangle]
 pub extern "system" fn Java_app_waftmail_android_WaftApplication_receiveScheduled(
-    mut env: jni::JNIEnv, app: JObject, directory: jni::objects::JString,
+    env: jni::JNIEnv, app: JObject, directory: jni::objects::JString,
 ) -> jni::sys::jint {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<i32, String> {
-        if WORKER_CONTEXT.get().is_none() {
-            let vm = env.get_java_vm().map_err(|e| e.to_string())?;
-            let global = env.new_global_ref(app).map_err(|e| e.to_string())?;
-            let _ = WORKER_CONTEXT.set((vm, global));
-        }
-        let data: String = env.get_string(&directory).map_err(|e| e.to_string())?.into();
-        let dir = std::path::PathBuf::from(data);
+        let dir = worker_directory(env, app, directory)?;
         let path = dir.join("waftmail.sqlite");
         if !path.is_file() { return Ok(0); }
         let _ = rustls::crypto::ring::default_provider().install_default();

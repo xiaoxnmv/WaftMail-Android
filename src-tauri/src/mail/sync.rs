@@ -260,6 +260,8 @@ fn same_network() -> tokio::sync::watch::Receiver<u64> {
 
 pub async fn background_sync(app: AppHandle, db: Database) {
     tokio::time::sleep(Duration::from_secs(3)).await;
+    #[cfg(target_os = "android")]
+    crate::android::client_listening();
     let mut workers = HashMap::new();
     loop {
         if db.release_due_snoozes().is_ok_and(|count| count > 0) {

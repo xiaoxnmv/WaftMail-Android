@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <application
         android:name=".WaftApplication"
         android:allowBackup="false"
@@ -25,7 +25,16 @@
             </intent-filter>
         </activity>
         <service android:name=".InstantMailService" android:exported="false"
-            android:foregroundServiceType="dataSync" android:stopWithTask="true" />
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled persistent IMAP IDLE listener for new-mail notifications on private mail servers without platform push. No bulk transfer. Stoppable from the notification." />
+        </service>
+        <receiver android:name=".RestoreMailListener" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <service android:name=".MailSyncJob" android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
         <provider

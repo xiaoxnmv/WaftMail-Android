@@ -138,16 +138,16 @@
   display: flex; gap: 14px; justify-content: space-between; align-items: center;
   padding: 6px 10px 8px; border-bottom: 1px solid var(--waftmail-border);
 }
-.mobile-swipe-setting input, .mobile-sync input[role="switch"] {
+.mobile-swipe-setting input, :is(.mobile-sync,.mail-instant) input[role="switch"] {
   appearance: none; flex: none; width: 44px; height: 26px; border-radius: 15px;
   padding: 3px; background: var(--waftmail-ink-3);
 }
-.mobile-swipe-setting input:checked, .mobile-sync input[role="switch"]:checked { background: var(--waftmail-accent); }
-.mobile-swipe-setting input::after, .mobile-sync input[role="switch"]::after {
+.mobile-swipe-setting input:checked, :is(.mobile-sync,.mail-instant) input[role="switch"]:checked { background: var(--waftmail-accent); }
+.mobile-swipe-setting input::after, :is(.mobile-sync,.mail-instant) input[role="switch"]::after {
   content: ""; display: block; width: 20px; height: 20px;
   border-radius: 50%; background: white; box-shadow: 0 1px 4px #0002;
 }
-.mobile-swipe-setting input:checked::after, .mobile-sync input[role="switch"]:checked::after { transform: translateX(18px); }
+.mobile-swipe-setting input:checked::after, :is(.mobile-sync,.mail-instant) input[role="switch"]:checked::after { transform: translateX(18px); }
 
 [data-window-platform="mobile"] [data-reader-file] { flex: 1 1 260px; min-width: 0; }
 [data-window-platform="mobile"] [data-reader-file] > button:first-child { padding: 11px 56px 11px 12px; }
@@ -467,30 +467,25 @@
 .mail-instant-title { display: flex; gap: 9px; align-items: center; font-size: 16px; }
 .mail-instant-title strong { flex: 1; font-weight: 600; }
 .mail-instant-title svg { color: var(--waftmail-accent-text); flex: none; }
-.mail-instant-title small { font-variant-numeric: tabular-nums; color: var(--waftmail-accent-text); }
+.mail-instant-title input { flex: none; }
+.mail-instant-title input:disabled { opacity: .5; }
 .mail-instant p, .mail-instant-status { font-size: 13px; line-height: 1.55; margin-block: 10px; color: var(--waftmail-ink-2); }
 .mail-speed { padding-block: 12px; border-bottom: 1px solid var(--waftmail-border); margin-bottom: 12px; }
-.mail-speed strong, .mail-duration-label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 7px; }
+.mail-speed strong { display: block; font-size: 13px; font-weight: 500; margin-bottom: 7px; }
 .mail-speed > div { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; margin-top: 4px; font-size: 13px; }
 .mail-speed span { color: var(--waftmail-ink-2); flex: 1 1 135px; min-width: 0; }
 .mail-speed b { font-weight: 500; color: var(--waftmail-accent-text); }
-.mail-durations { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 .mail-instant button, .mail-retry {
   border-radius: 12px; min-height: 44px; font-size: 14px; font-weight: 500; padding: 7px;
-}
-@media (max-width: 360px) {
-  .mail-durations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 [data-window-platform="mobile"] .waft-settings [data-settings-header] h3 {
   white-space: normal; overflow-wrap: anywhere;
 }
-.mail-durations button { background: var(--waftmail-settings-control); font-size: 13px; }
-.mail-durations button[aria-pressed="true"], .mail-retry {
+.mail-retry {
   background: var(--waftmail-accent-soft); color: var(--waftmail-accent-text);
   box-shadow: inset 0 0 0 1px var(--waftmail-accent);
 }
 .mail-instant > button { width: 100%; color: white; background: #2461db; }
-.mail-instant[data-active="true"] > button { background: var(--waftmail-settings-control); color: var(--waftmail-ink); }
 .mail-instant button:enabled:active { opacity: .75; }
 [data-settings-page="notifications"] button { min-height: 44px; }
 [data-settings-page="notifications"] button[role="switch"] { min-height: 22px; }

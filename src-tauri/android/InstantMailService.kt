@@ -5,91 +5,107 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
-// A session is deliberately not persisted. Only a visible activity can request one.
-// The Rust account workers already own IMAP IDLE, polling, retries and deduplication.
+// Persist consent, never "running". A stopped service must not appear connected.
 internal class InstantSession(private val app: WaftApplication) {
+    private val prefs = app.getSharedPreferences("mail_schedule", Context.MODE_PRIVATE)
     private val service get() = Intent(app, InstantMailService::class.java)
     private val manager get() = app.getSystemService(NotificationManager::class.java)
     private var starting = false
     private var failed = false
-    @Volatile private var deadline = 0L
-    val active get() = SystemClock.elapsedRealtime() < deadline
+    @Volatile var active = false
+        private set
+    val requested get() = prefs.getBoolean("continuous", false)
 
     private fun allowed() = manager.areNotificationsEnabled() &&
         manager.getNotificationChannel("new-mail")?.importance != NotificationManager.IMPORTANCE_NONE &&
         manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
     @Synchronized
-    fun status(): JSONObject {
-        val remaining = deadline - SystemClock.elapsedRealtime()
-        return JSONObject().put("liveUntil", if (remaining > 0) System.currentTimeMillis() + remaining else 0L)
-            .put("starting", starting).put("liveFailed", failed).put("alertsAllowed", allowed())
+    fun status() = JSONObject().put("continuous", requested).put("liveActive", active)
+        .put("starting", starting).put("liveFailed", failed).put("alertsAllowed", allowed())
+
+    @Synchronized
+    fun start() {
+        check(app.alertsEnabled && app.jobs.enabled && allowed())
+        prefs.edit().putBoolean("continuous", true).apply()
+        restore()
     }
 
     @Synchronized
-    fun start(minutes: Int) {
-        require(minutes in listOf(30, 60, 180, 360))
-        if (starting || active) return
-        check(allowed())
-        failed = false
+    fun restore() {
+        if (!requested || starting || active) return
+        if (!app.alertsEnabled || !app.jobs.enabled || !allowed()) {
+            ended(true)
+            return
+        }
         starting = true
+        failed = false
         try {
-            app.startForegroundService(service.putExtra("minutes", minutes))
-        } catch (e: RuntimeException) {
+            app.startForegroundService(service)
+        } catch (_: RuntimeException) {
             ended(true)
         }
     }
 
     @Synchronized
     fun stop() {
+        prefs.edit().putBoolean("continuous", false).apply()
         if (active || starting) app.stopService(service)
         ended(false)
     }
 
     @Synchronized
-    fun started(until: Long): Boolean {
-        if (!starting) return false
+    fun started(): Boolean {
         starting = false
-        deadline = until
-        return true
+        active = requested && app.jobs.enabled && app.alertsEnabled && allowed()
+        failed = requested && !active
+        return active
     }
 
     @Synchronized
     fun ended(error: Boolean) {
         starting = false
-        deadline = 0
+        active = false
         failed = error
     }
 
     companion object { const val CHANNEL = "instant-mail" }
 }
 
-class InstantMailService : Service() {
-    private val session get() = (application as WaftApplication).instant
-    private val handler = Handler(Looper.getMainLooper())
-    private var until = 0L
-    private val expire = object : Runnable {
-        override fun run() {
-            val left = until - SystemClock.elapsedRealtime()
-            if (left <= 0) finishSession() else handler.postDelayed(this, minOf(left, 60000L))
+class RestoreMailListener : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            (context.applicationContext as WaftApplication).instant.restore()
         }
     }
+}
+
+// This service keeps a user-requested IMAP push subscription, not a periodic
+// download loop. The existing Rust workers handle both live and cold starts.
+class InstantMailService : Service() {
+    private val app get() = application as WaftApplication
+    private val connectivity get() = getSystemService(ConnectivityManager::class.java)
+    private var callback: ConnectivityManager.NetworkCallback? = null
+    private var destroyed = false
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val minutes = intent?.getIntExtra("minutes", 0) ?: 0
-        if (minutes == 0) {
-            finishSession()
+        if (intent?.action == STOP) {
+            app.instant.stop()
+            stopSelf()
             return START_NOT_STICKY
         }
-        val duration = minutes * 60000L
+        if (callback != null) return START_STICKY
         try {
             val title = getString(R.string.waft_instant)
             val channel = InstantSession.CHANNEL
@@ -97,40 +113,57 @@ class InstantMailService : Service() {
                 NotificationChannel(channel, title, NotificationManager.IMPORTANCE_LOW))
             val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             val stop = PendingIntent.getService(this, 0, Intent(this, InstantMailService::class.java)
-                .setAction("app.waftmail.android.STOP_INSTANT"), PendingIntent.FLAG_IMMUTABLE)
+                .setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
             val notification = Notification.Builder(this, channel)
                 .setSmallIcon(R.drawable.waft_mail).setContentTitle(title).setContentIntent(open)
                 .apply {
-                    if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-                    }
+                    if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 }
                 .setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE)
-                .setWhen(System.currentTimeMillis() + duration).setUsesChronometer(true).setChronometerCountDown(true)
+                .setShowWhen(false)
                 .addAction(Notification.Action.Builder(null, getString(android.R.string.cancel), stop).build())
                 .build()
             startForeground(44, notification)
-            until = SystemClock.elapsedRealtime() + duration
-            if (session.started(until)) handler.post(expire) else finishSession()
+            if (!app.instant.started()) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            System.loadLibrary("waftmail_lib")
+            val network = object : ConnectivityManager.NetworkCallback() {
+                private var seen = false
+                override fun onAvailable(network: Network) {
+                    if (seen) app.mailNetworkChanged()
+                    seen = true
+                }
+            }
+            connectivity.registerDefaultNetworkCallback(network)
+            callback = network
+            executor.execute {
+                if (!runCatching { app.listenForMail(app.dataDir.absolutePath) }.getOrDefault(false)) {
+                    mainLooper.let { android.os.Handler(it).post { if (!destroyed) fail() } }
+                }
+            }
         } catch (_: RuntimeException) {
-            finishSession(true)
+            fail()
+            return START_NOT_STICKY
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
-    // Android 15+ can exhaust the dataSync allowance before the selected end time.
-    override fun onTimeout(startId: Int, fgsType: Int) = finishSession(true)
-
-    private fun finishSession(error: Boolean = false) {
-        handler.removeCallbacks(expire)
-        session.ended(error)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+    private fun fail() {
+        app.instant.ended(true)
         stopSelf()
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(expire)
-        if (session.active) session.ended(false)
+        destroyed = true
+        callback?.let { connectivity.unregisterNetworkCallback(it) }
+        if (app.instant.active) app.instant.ended(false)
         super.onDestroy()
+    }
+
+    companion object {
+        private const val STOP = "app.waftmail.android.STOP_INSTANT"
+        private val executor = Executors.newSingleThreadExecutor()
     }
 }

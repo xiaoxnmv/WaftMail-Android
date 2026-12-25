@@ -17,8 +17,8 @@ for (const name of ["WaftApplication.kt", "MainActivity.kt", "MailPrinter.kt", "
 }
 // The service notification follows the device locale, including when the UI is closed.
 for (const [locale, title] of Object.entries({
-  "": "Instant mail", "-zh": "即时收件", "-zh-rTW": "即時收件", "-zh-rHK": "即時收件",
-  "-fr": "Réception instantanée", "-es": "Correo al instante", "-ja": "即時受信",
+  "": "Continuous mail listener", "-zh": "持续监听新邮件", "-zh-rTW": "持續監聽新郵件", "-zh-rHK": "持續監聽新郵件",
+  "-fr": "Écoute continue des messages", "-es": "Escucha continua de correo", "-ja": "新着メールを常時監視",
 })) {
   const dir = join(main, "res/values" + locale);
   mkdirSync(dir, { recursive: true });

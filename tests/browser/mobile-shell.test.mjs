@@ -77,14 +77,13 @@ for (const engine of availableEngines()) {
       await until("!!document.querySelector('[data-live-action=start]:disabled')");
       await read("fixture.instantFixture(true);void 0");
       await until("document.querySelector('.mail-speed b')?.textContent === 'Checks on arrival'");
-      await click(".mail-durations button:nth-child(1)");
-      await until("document.querySelector('.mail-duration-label')?.textContent === 'Listen for 30 minutes'");
-      await click(".mail-durations button:nth-child(3)");
       await click("[data-live-action=start]:enabled");
-      await until("fixture.schedule().liveUntil > Date.now() + 179*60000");
-      await until("!!document.querySelector('.mail-instant-title small') && !document.querySelector('.mail-durations')");
+      await until("fixture.schedule().continuous && fixture.schedule().liveActive");
+      await click(".settings-up");
+      await click("[data-settings-to=notifications]");
+      await until("!!document.querySelector('[data-live-action=stop]:checked')");
       await click("[data-live-action=stop]");
-      await until("fixture.schedule().liveUntil === 0");
+      await until("!fixture.schedule().continuous");
       await click("[data-live-action=start]:enabled");
       await click(".mobile-sync > button");
       await until("!!document.querySelector('.mobile-sync select:enabled')");
@@ -92,7 +91,7 @@ for (const engine of availableEngines()) {
       await until("fixture.schedule().minutes === 30");
       await click(".mobile-sync fieldset:not(:disabled) > label:first-child input:enabled");
       await until("!fixture.schedule().enabled && !document.querySelector('.mobile-sync select')");
-      assert.equal(await read("fixture.schedule().liveUntil"), 0);
+      assert.equal(await read("fixture.schedule().continuous"), false);
       await read("fixture.instantFixture(false);void 0");
       await click(".mobile-sync fieldset:not(:disabled) > label:first-child input:enabled");
       await until("fixture.schedule().enabled && fixture.schedule().minutes === 30");

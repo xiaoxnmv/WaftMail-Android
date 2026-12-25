@@ -22,7 +22,7 @@ internal class MailSchedule(private val app: WaftApplication) {
     private val prefs = app.getSharedPreferences("mail_schedule", Context.MODE_PRIVATE)
     private val scheduler = app.getSystemService(JobScheduler::class.java)
     private val service = ComponentName(app, MailSyncJob::class.java)
-    private val enabled get() = prefs.getBoolean("enabled", true)
+    val enabled get() = prefs.getBoolean("enabled", true)
     private val minutes get() = prefs.getInt("minutes", 15)
     private val wifi get() = prefs.getBoolean("wifi", false)
     private val live get() = prefs.getBoolean("live", true)
@@ -58,7 +58,9 @@ internal class MailSchedule(private val app: WaftApplication) {
 
     fun allowed(mode: String, account: String): Boolean {
         if (mode == "live" && app.foreground.get() != null) return true
+        if (mode == "listenerRunning") return app.instant.active
         if (mode == "scheduled" && running.get() == null) return false
+        if (mode == "listener" && !app.instant.active) return false
         if (!enabled || (mode == "live" && !live && !app.instant.active) || account in excluded) return false
         if (!wifi) return true
         val network = app.getSystemService(ConnectivityManager::class.java)
@@ -86,7 +88,7 @@ internal class MailSchedule(private val app: WaftApplication) {
             "retry" -> check(request())
             "startLive" -> {
                 check(enabled && app.foreground.get() != null)
-                app.instant.start(JSONObject(data.decodeToString()).getInt("duration"))
+                app.instant.start()
             }
             "stopLive" -> app.instant.stop()
         }

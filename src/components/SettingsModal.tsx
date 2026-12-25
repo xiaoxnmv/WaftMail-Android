@@ -1185,7 +1185,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
     accounts: [mailbox?.email ?? "", uiText("添加邮箱账号")],
     mail: [uiText("回复后自动归档会话"), uiText("打开邮件时自动标为已读"), uiText("移至废纸篓前显示确认")],
     general: [uiText("界面语言"), uiText("外观主题"), uiText("列表密度"), uiText("自定义导航")],
-    notifications: [uiText("即时收件"), uiText("后台自动收件"), uiText("后台推送"), uiText("定时检查间隔"), "IMAP IDLE", "FCM", "Wi-Fi"],
+    notifications: [uiText("持续监听"), uiText("定时补查"), uiText("即时收件"), uiText("后台自动收件"), uiText("后台推送"), uiText("定时检查间隔"), "IMAP IDLE", "FCM", "Wi-Fi"],
     storage: [uiText("同步邮件范围"), uiText("本地正文缓存")],
   } : {};
   const searchItems = isMobile && filter ? navItems.filter(item => {

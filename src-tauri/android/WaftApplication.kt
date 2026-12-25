@@ -36,6 +36,18 @@ class WaftApplication : Application() {
     internal val instant by lazy { InstantSession(this) }
     internal val jobs by lazy { MailSchedule(this) }
     external fun receiveScheduled(directory: String): Int
+    external fun listenForMail(directory: String): Boolean
+    external fun mailNetworkChanged()
+
+    // An IDLE event received before any Activity has started. Fetching mail still
+    // belongs to the ordinary job and uses its account lock and notification rules.
+    fun inboxSignal(account: String, unused: ByteArray): ByteArray? {
+        if (jobs.allowed("listener", account)) {
+            jobs.request()
+            if (alertsEnabled) preferences.getString("body", null)?.let { notifyMail("", it) }
+        }
+        return null
+    }
 
     fun syncAllowed(mode: String, account: ByteArray): ByteArray? =
         if (jobs.allowed(mode, account.decodeToString())) byteArrayOf(1) else null
@@ -178,6 +190,7 @@ class WaftApplication : Application() {
         if (WaftPush.disconnect(this)) byteArrayOf(1) else null
 
     private val preferences by lazy { getSharedPreferences("waft_alerts", MODE_PRIVATE) }
+    internal val alertsEnabled get() = preferences.getBoolean("enabled", false)
     private val eventId = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
     @Synchronized

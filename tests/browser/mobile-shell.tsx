@@ -16,17 +16,21 @@ export function instantFixture(enabled: boolean) {
   const state = useWaftmailStore.getState();
   useWaftmailStore.setState({
     settings: { ...state.settings, newMailNotifications: enabled },
-    accounts: state.accounts.map(a => ({ ...a, provider: enabled ? "customImap" : "demo", needsReauth: false })),
+    accounts: state.accounts.map(a => ({ ...a, provider: enabled ? "customImap" : "demo", authMethod: enabled ? "password" : "demo", needsReauth: false })),
   });
 }
-let scheduled: AndroidSync = { listening: ["unread-fixture"], starting: false, liveFailed: false, alertsAllowed: true, online: true, onWifi: true, liveUntil: 0, enabled: true, live: true, minutes: 15, wifi: false, excluded: [] as string[],
-  scheduled: true, pending: false, last: 0, result: 0 };
+let scheduled: AndroidSync = {
+  listening: ["unread-fixture"], starting: false, liveFailed: false, alertsAllowed: true,
+  online: true, onWifi: true, continuous: false, liveActive: false, enabled: true,
+  live: true, minutes: 15, wifi: false, excluded: [], scheduled: true, pending: false, last: 0, result: 0,
+};
 api.androidSync = async (action, options) => {
-  if (action === "save" && options && "enabled" in options) {
-    scheduled = { ...options, scheduled: options.enabled, liveUntil: options.enabled ? options.liveUntil : 0 };
+  if (action === "save" && options) {
+    scheduled = { ...options, scheduled: options.enabled,
+      continuous: options.enabled && options.continuous, liveActive: options.enabled && options.liveActive };
   }
-  if (action === "startLive" && options && "duration" in options) scheduled = { ...scheduled, liveUntil: Date.now() + options.duration * 60000 };
-  if (action === "stopLive") scheduled = { ...scheduled, liveUntil: 0 };
+  if (action === "startLive") scheduled = { ...scheduled, continuous: true, liveActive: true };
+  if (action === "stopLive") scheduled = { ...scheduled, continuous: false, liveActive: false };
   return scheduled;
 };
 export function schedule() { return scheduled; }

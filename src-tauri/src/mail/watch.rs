@@ -166,6 +166,14 @@ pub(crate) fn reconnect_delay(lived: Duration, short_lived_before: u32) -> (Dura
 /// or the server refused the saved password; the sync notices that itself and asks for a
 /// new one, so the watcher never tries a refused password again).
 pub(crate) async fn watch_account(db: &Database, account_id: &str, wake: &tokio::sync::Notify) {
+    watch_events(db, account_id, wake, || wake.notify_one()).await;
+}
+
+/// Cold Android subscriptions distinguish a network change from an actual arrival.
+/// Only the latter can show a new-mail notification.
+pub(crate) async fn watch_events(
+    db: &Database, account_id: &str, wake: &tokio::sync::Notify, route_changed: impl Fn(),
+) {
     let mut short_lived = 0;
     loop {
         let Ok(Some(account)) = db.get_account(account_id) else { return };
@@ -208,7 +216,7 @@ pub(crate) async fn watch_account(db: &Database, account_id: &str, wake: &tokio:
             again = connection => again,
             // Another proxy, or none: connect again that way now, and look at the mailbox too.
             _ = proxy_changes.changed() => {
-                wake.notify_one();
+                route_changed();
                 true
             }
         };

@@ -538,6 +538,13 @@ pub(crate) fn via(account_id: &str) -> Via {
     chosen.accounts.get(account_id).map_or(Via::General, |name| Via::named(name))
 }
 
+/// Android's default network changed while an IMAP subscription was active.
+/// Reconnect through the new route instead of waiting for a socket timeout.
+#[cfg(target_os = "android")]
+pub(crate) fn network_changed() {
+    CHANGES.send_modify(|n| *n += 1);
+}
+
 /// Told each time a choice changes.
 pub(crate) fn changes() -> watch::Receiver<u64> {
     CHANGES.subscribe()
