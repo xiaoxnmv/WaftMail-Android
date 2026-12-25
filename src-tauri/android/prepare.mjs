@@ -12,8 +12,17 @@ if (!existsSync(join(pkg, "MainActivity.kt"))) {
   throw new Error("Run pnpm tauri android init --ci --skip-targets-install first.");
 }
 
-for (const name of ["WaftApplication.kt", "MainActivity.kt", "MailPrinter.kt", "MailSyncJob.kt"]) {
+for (const name of ["WaftApplication.kt", "MainActivity.kt", "MailPrinter.kt", "MailSyncJob.kt", "InstantMailService.kt"]) {
   copyFileSync(join(root, name), join(pkg, name));
+}
+// The service notification follows the device locale, including when the UI is closed.
+for (const [locale, title] of Object.entries({
+  "": "Instant mail", "-zh": "即时收件", "-zh-rTW": "即時收件", "-zh-rHK": "即時收件",
+  "-fr": "Réception instantanée", "-es": "Correo al instante", "-ja": "即時受信",
+})) {
+  const dir = join(main, "res/values" + locale);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "waft_instant.xml"), `<resources><string name="waft_instant">${title}</string></resources>\n`);
 }
 // Kept out of the app APK. Only the Android test variant packages these checks.
 const tests = join(android, "app/src/androidTest/java/app/waftmail/android");

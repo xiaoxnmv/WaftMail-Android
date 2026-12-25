@@ -20,6 +20,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ModalDialog } from "@/components/ModalDialog";
 import {
   X,
+  Search,
   ChevronLeft,
   ChevronRight,
   HardDrive,
@@ -902,6 +903,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
   // Lightweight mode: Waft in the macOS menu bar instead of the Dock.
   const inMenuBar = USES_DOCK && isTauri() && Boolean(settings.menuBarMode);
 
+  const [query, setQuery] = useState("");
   const [tab, setTab] = useState<NavId>(() => normalizeTab(settingsTab));
   // Whether the menu bar has room for the icon; without it Waft keeps its Dock icon.
   const [menuBarRoom, setMenuBarRoom] = useState<boolean | null>(null);
@@ -1019,6 +1021,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
   }
   function goBack() {
     if (isMobile && tab === "ai" && aiDetail) return closeAiDetail(false);
+    if (isMobile && tab === "home" && query) return setQuery("");
     const previous = isMobile && trail.current.pop();
     if (!previous) return setSettingsOpen(false);
     restore.current = { top: previous.top, from: tab };
@@ -1047,6 +1050,7 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
 
   useEffect(() => {
     if (!settingsOpen) return;
+    setQuery("");
     const page = normalizeTab(settingsTab);
     trail.current = isMobile && page !== "home" ? [{ tab: "home", top: 0 }] : [];
     setTab(page);
@@ -1176,6 +1180,18 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
     { id: "notifications", label: uiText("收件与通知"), icon: Bell },
     { id: "storage", label: uiText("本地存储"), icon: HardDrive },
   );
+  const filter = query.trim().toLocaleLowerCase();
+  const terms: Partial<Record<NavId, string[]>> = filter ? {
+    accounts: [mailbox?.email ?? "", uiText("添加邮箱账号")],
+    mail: [uiText("回复后自动归档会话"), uiText("打开邮件时自动标为已读"), uiText("移至废纸篓前显示确认")],
+    general: [uiText("界面语言"), uiText("外观主题"), uiText("列表密度"), uiText("自定义导航")],
+    notifications: [uiText("即时收件"), uiText("后台自动收件"), uiText("后台推送"), uiText("定时检查间隔"), "IMAP IDLE", "FCM", "Wi-Fi"],
+    storage: [uiText("同步邮件范围"), uiText("本地正文缓存")],
+  } : {};
+  const searchItems = isMobile && filter ? navItems.filter(item => {
+    return item.id !== "home" && [item.label, ...(terms[item.id] ?? [])]
+      .some(value => value.toLocaleLowerCase().includes(filter));
+  }) : [];
   function menuRow(id: NavId, summary?: string) {
     const item = navItems.find(n => n.id === id)!;
     const Icon = item.icon;
@@ -1390,29 +1406,38 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                   >
                     {tab === "home" && (
                       <nav className="settings-directory" aria-label={uiText("设置")}>
-                        <button type="button" data-settings-to="accounts" className="settings-mailbox" onClick={() => visit("accounts")}>
-                          <span className="settings-avatar">{mailbox ? <AccountIcon account={mailbox} size={32} /> : <User size={26} />}</span>
-                          <span>
-                            <strong>{mailbox ? mailboxName(mailbox, settings.accountOrganization) : uiText("账号")}</strong>
-                            <small>{mailbox?.email ?? uiText("添加邮箱账号")}</small>
-                          </span>
-                          <ChevronRight size={18} aria-hidden />
-                        </button>
-                        <div>
-                          {menuRow("general")}
-                          {menuRow("mail")}
-                          {menuRow("notifications")}
-                          {menuRow("storage", formatBytes(cacheStats[1]))}
-                        </div>
-                        <div>
-                          {menuRow("contacts")}
-                          {menuRow("ai")}
-                          {menuRow("translation")}
-                        </div>
-                        <div>
-                          {menuRow("shortcuts")}
-                          {menuRow("about", updater.version ?? undefined)}
-                        </div>
+                        <label className="settings-search">
+                          <Search size={18} aria-hidden />
+                          <input type="search" value={query} placeholder={uiText("搜索设置")}
+                            aria-label={uiText("搜索设置")} onChange={e => setQuery(e.target.value)} />
+                        </label>
+                        {filter ? (searchItems.length
+                          ? <div>{searchItems.map(item => menuRow(item.id))}</div>
+                          : <p role="status">{uiText("没有匹配的设置")}</p>) : <>
+                          <button type="button" data-settings-to="accounts" className="settings-mailbox" onClick={() => visit("accounts")}>
+                            <span className="settings-avatar">{mailbox ? <AccountIcon account={mailbox} size={32} /> : <User size={26} />}</span>
+                            <span>
+                              <strong>{mailbox ? mailboxName(mailbox, settings.accountOrganization) : uiText("账号")}</strong>
+                              <small>{mailbox?.email ?? uiText("添加邮箱账号")}</small>
+                            </span>
+                            <ChevronRight size={18} aria-hidden />
+                          </button>
+                          <div>
+                            {menuRow("general")}
+                            {menuRow("mail")}
+                            {menuRow("notifications")}
+                            {menuRow("storage", formatBytes(cacheStats[1]))}
+                          </div>
+                          <div>
+                            {menuRow("contacts")}
+                            {menuRow("ai")}
+                            {menuRow("translation")}
+                          </div>
+                          <div>
+                            {menuRow("shortcuts")}
+                            {menuRow("about", updater.version ?? undefined)}
+                          </div>
+                        </>}
                       </nav>
                     )}
                     {tab === "mail" && <>
@@ -1422,14 +1447,14 @@ export function SettingsModal({ updater }: { updater: DesktopUpdater }) {
                       <SettingsCard>{markReadRow}</SettingsCard>
                       {mailActions}
                     </>}
-                    {tab === "notifications" && (
+                    {tab === "notifications" && <>
                       <SettingsCard>
                         {notifyRow}
                         <NotificationPermissionRow />
-                        {isAndroid && <AndroidSyncSettings />}
-                        {isAndroid && <AndroidPushSettings />}
                       </SettingsCard>
-                    )}
+                      {isAndroid && <AndroidSyncSettings />}
+                      {isAndroid && <SettingsCard><AndroidPushSettings /></SettingsCard>}
+                    </>}
                     {tab === "storage" && <>
                       <SettingsCard>{storageSummary}</SettingsCard>
                       {storageControls}

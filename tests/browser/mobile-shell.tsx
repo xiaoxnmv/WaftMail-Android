@@ -4,7 +4,7 @@ import "@/styles/index.css";
 import "@/styles/mobile.css";
 import { useMobileUI } from "@/store/mobileUI";
 import { useFirstRun } from "@/lib/firstRun";
-import { api } from "@/lib/tauri";
+import { api, type AndroidSync } from "@/lib/tauri";
 import { useWaftmailStore } from "@/store/useWaftmailStore";
 export { mount, clickLetter, state, reply, latestDraft } from "./unread-reader";
 
@@ -12,10 +12,21 @@ api.listAllowedImageSenders = async () => [];
 api.getCacheStats = async () => [3, 12345];
 api.getAiConfig = async () => ({ enabled: false, hasApiKey: false, providerPreset: "custom",
   baseUrl: "", model: "", autoAnalyzePhishing: false });
-let scheduled = { enabled: true, live: true, minutes: 15, wifi: false, excluded: [] as string[],
+export function instantFixture(enabled: boolean) {
+  const state = useWaftmailStore.getState();
+  useWaftmailStore.setState({
+    settings: { ...state.settings, newMailNotifications: enabled },
+    accounts: state.accounts.map(a => ({ ...a, provider: enabled ? "customImap" : "demo", needsReauth: false })),
+  });
+}
+let scheduled: AndroidSync = { listening: ["unread-fixture"], starting: false, liveFailed: false, alertsAllowed: true, online: true, onWifi: true, liveUntil: 0, enabled: true, live: true, minutes: 15, wifi: false, excluded: [] as string[],
   scheduled: true, pending: false, last: 0, result: 0 };
 api.androidSync = async (action, options) => {
-  if (action === "save" && options) scheduled = { ...options, scheduled: options.enabled };
+  if (action === "save" && options && "enabled" in options) {
+    scheduled = { ...options, scheduled: options.enabled, liveUntil: options.enabled ? options.liveUntil : 0 };
+  }
+  if (action === "startLive" && options && "duration" in options) scheduled = { ...scheduled, liveUntil: Date.now() + options.duration * 60000 };
+  if (action === "stopLive") scheduled = { ...scheduled, liveUntil: 0 };
   return scheduled;
 };
 export function schedule() { return scheduled; }

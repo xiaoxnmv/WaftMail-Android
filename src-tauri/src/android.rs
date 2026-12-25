@@ -141,13 +141,15 @@ pub(crate) fn allowed(mode: &str, id: &str) -> bool {
 
 #[tauri::command(async)]
 pub(crate) fn android_sync_settings(action: String, options: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
-    if !matches!(action.as_str(), "read" | "save" | "retry" | "battery" | "test") {
+    if !matches!(action.as_str(), "read" | "save" | "retry" | "battery" | "test" | "startLive" | "stopLive") {
         return Err("无效的同步设置".into());
     }
     let data = if action == "test" { "✓".to_owned() } else { options.unwrap_or_default().to_string() };
     let bytes = call("syncSettings", &action, data.as_bytes())?
         .ok_or("无法读取同步设置")?;
-    serde_json::from_slice(&bytes).map_err(|_| "无法读取同步设置".into())
+    let mut status: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| "无法读取同步设置".to_owned())?;
+    status["listening"] = serde_json::json!(crate::mail::watch::listening());
+    Ok(status)
 }
 
 // Called only by the app's private JobService, never by web content. No window, tray,

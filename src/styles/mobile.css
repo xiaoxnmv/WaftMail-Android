@@ -183,7 +183,7 @@
 .mobile-sync fieldset { min-width: 0; padding-bottom: 10px; }
 .mobile-sync fieldset button, .mobile-sync select {
   background: var(--waftmail-accent-soft); color: var(--waftmail-accent-text);
-  border-radius: 12px; min-height: 40px; margin: 3px 5px 3px 0; padding: 6px 10px;
+  border-radius: 12px; min-height: 44px; margin: 3px 5px 3px 0; padding: 6px 10px;
 }
 .mobile-sync label input { flex: none; accent-color: var(--waftmail-accent); }
 .mobile-sync p { color: var(--waftmail-ink-2); font-size: 12px; line-height: 1.55; padding: 5px 0; }
@@ -446,3 +446,51 @@
 .settings-mailbox strong { font-size: 17px; font-weight: 600; margin-bottom: 2px; }
 .settings-directory button:active, .settings-up:active { background: var(--waftmail-settings-control-hover); }
 .settings-directory button:focus-visible { outline: 2px solid var(--waftmail-accent); outline-offset: -3px; }
+
+.settings-search {
+  display: flex; align-items: center; gap: 9px; color: var(--waftmail-ink-2);
+  background: var(--waftmail-settings-control); border-radius: 13px; padding-inline: 14px;
+}
+.settings-search:focus-within { box-shadow: 0 0 0 2px var(--waftmail-accent); }
+.settings-search input {
+  width: 100%; min-height: 44px; font-size: 15px; color: var(--waftmail-ink);
+  appearance: auto; outline: 0; background: transparent;
+}
+.settings-directory > p { padding: 18px; text-align: center; color: var(--waftmail-ink-2); }
+.mobile-sync, .mail-instant {
+  color: var(--waftmail-ink); background: var(--waftmail-settings-card);
+  border-radius: 17px; box-shadow: var(--waftmail-settings-card-shadow);
+}
+.mobile-sync small { color: var(--waftmail-ink-2); font-size: 12px; text-align: end; max-width: 45%; }
+.mobile-sync fieldset :disabled, .mail-instant button:disabled { opacity: .55; }
+.mail-instant { padding: 16px; overflow-wrap: anywhere; }
+.mail-instant-title { display: flex; gap: 9px; align-items: center; font-size: 16px; }
+.mail-instant-title strong { flex: 1; font-weight: 600; }
+.mail-instant-title svg { color: var(--waftmail-accent-text); flex: none; }
+.mail-instant-title small { font-variant-numeric: tabular-nums; color: var(--waftmail-accent-text); }
+.mail-instant p, .mail-instant-status { font-size: 13px; line-height: 1.55; margin-block: 10px; color: var(--waftmail-ink-2); }
+.mail-speed { padding-block: 12px; border-bottom: 1px solid var(--waftmail-border); margin-bottom: 12px; }
+.mail-speed strong, .mail-duration-label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 7px; }
+.mail-speed > div { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; margin-top: 4px; font-size: 13px; }
+.mail-speed span { color: var(--waftmail-ink-2); flex: 1 1 135px; min-width: 0; }
+.mail-speed b { font-weight: 500; color: var(--waftmail-accent-text); }
+.mail-durations { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.mail-instant button, .mail-retry {
+  border-radius: 12px; min-height: 44px; font-size: 14px; font-weight: 500; padding: 7px;
+}
+@media (max-width: 360px) {
+  .mail-durations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+[data-window-platform="mobile"] .waft-settings [data-settings-header] h3 {
+  white-space: normal; overflow-wrap: anywhere;
+}
+.mail-durations button { background: var(--waftmail-settings-control); font-size: 13px; }
+.mail-durations button[aria-pressed="true"], .mail-retry {
+  background: var(--waftmail-accent-soft); color: var(--waftmail-accent-text);
+  box-shadow: inset 0 0 0 1px var(--waftmail-accent);
+}
+.mail-instant > button { width: 100%; color: white; background: #2461db; }
+.mail-instant[data-active="true"] > button { background: var(--waftmail-settings-control); color: var(--waftmail-ink); }
+.mail-instant button:enabled:active { opacity: .75; }
+[data-settings-page="notifications"] button { min-height: 44px; }
+[data-settings-page="notifications"] button[role="switch"] { min-height: 22px; }

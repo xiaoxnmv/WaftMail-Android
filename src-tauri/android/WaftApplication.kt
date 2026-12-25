@@ -33,6 +33,7 @@ import javax.crypto.spec.GCMParameterSpec
 @Keep
 class WaftApplication : Application() {
     @Volatile var foreground = WeakReference<MainActivity>(null)
+    internal val instant by lazy { InstantSession(this) }
     internal val jobs by lazy { MailSchedule(this) }
     external fun receiveScheduled(directory: String): Int
 
@@ -40,8 +41,8 @@ class WaftApplication : Application() {
         if (jobs.allowed(mode, account.decodeToString())) byteArrayOf(1) else null
 
     fun syncSettings(action: String, data: ByteArray): ByteArray {
+        if (action == "startLive" || action == "test") check(preferences.getBoolean("enabled", false))
         if (action == "test") {
-            check(preferences.getBoolean("enabled", false))
             notifyMail("", data.decodeToString(), test = true)
         }
         return jobs.settings(action, data).toString().toByteArray()
@@ -184,6 +185,7 @@ class WaftApplication : Application() {
         check(preferences.edit().putBoolean("enabled", enabled == "1")
             .putString("body", text.decodeToString()).commit())
         if (enabled != "1") {
+            instant.stop()
             getSystemService(NotificationManager::class.java).cancel(42)
             notification.edit().clear().apply()
             notificationTarget.set(null)
@@ -236,6 +238,10 @@ class WaftApplication : Application() {
         if (!test && thread.isEmpty() && recent) return
         val channel = "new-mail"
         manager.createNotificationChannel(NotificationChannel(channel, "Waft", NotificationManager.IMPORTANCE_DEFAULT))
+        if (manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) {
+            check(!test)
+            return
+        }
         if (test) {
             manager.notify(43, Notification.Builder(this, channel)
                 .setSmallIcon(R.drawable.waft_mail).setContentTitle(getString(R.string.app_name))

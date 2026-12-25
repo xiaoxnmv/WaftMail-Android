@@ -59,7 +59,7 @@ internal class MailSchedule(private val app: WaftApplication) {
     fun allowed(mode: String, account: String): Boolean {
         if (mode == "live" && app.foreground.get() != null) return true
         if (mode == "scheduled" && running.get() == null) return false
-        if (!enabled || (mode == "live" && !live) || account in excluded) return false
+        if (!enabled || (mode == "live" && !live && !app.instant.active) || account in excluded) return false
         if (!wifi) return true
         val network = app.getSystemService(ConnectivityManager::class.java)
         return network.getNetworkCapabilities(network.activeNetwork)
@@ -78,13 +78,24 @@ internal class MailSchedule(private val app: WaftApplication) {
                 check(prefs.edit().putBoolean("enabled", json.getBoolean("enabled"))
                     .putBoolean("live", json.getBoolean("live")).putBoolean("wifi", json.getBoolean("wifi"))
                     .putInt("minutes", interval).putStringSet("excluded", blocked).commit())
+                if (!enabled) app.instant.stop()
                 check(ensure(true))
             }
             "battery" -> app.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "retry" -> check(request())
+            "startLive" -> {
+                check(enabled && app.foreground.get() != null)
+                app.instant.start(JSONObject(data.decodeToString()).getInt("duration"))
+            }
+            "stopLive" -> app.instant.stop()
         }
-        return JSONObject().put("enabled", enabled).put("wifi", wifi).put("live", live)
+        val network = app.getSystemService(ConnectivityManager::class.java)
+        val caps = network.getNetworkCapabilities(network.activeNetwork)
+        return app.instant.status()
+            .put("online", caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
+            .put("onWifi", caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
+            .put("enabled", enabled).put("wifi", wifi).put("live", live)
             .put("minutes", minutes).put("excluded", JSONArray(excluded))
             .put("scheduled", scheduler.getPendingJob(PERIODIC) != null)
             .put("pending", running.get() != null || scheduler.getPendingJob(ONCE) != null)

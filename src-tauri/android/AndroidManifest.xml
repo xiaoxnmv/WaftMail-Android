@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <application
         android:name=".WaftApplication"
         android:allowBackup="false"
@@ -22,6 +24,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".InstantMailService" android:exported="false"
+            android:foregroundServiceType="dataSync" android:stopWithTask="true" />
         <service android:name=".MailSyncJob" android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
         <provider

@@ -31,11 +31,42 @@ pub(crate) enum WatchEnd {
     Lost(String),
 }
 
+// Only an acknowledged IDLE command counts as a live connection. A dropped future
+// (network change, account removal or Wi-Fi policy) must clear it just like an error.
+#[cfg(any(target_os = "android", test))]
+mod connections {
+    use std::collections::BTreeSet;
+    use std::sync::{LazyLock, Mutex};
+
+    static ACTIVE: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
+
+    pub(super) struct Listener<'a>(&'a str);
+    impl<'a> Listener<'a> {
+        pub(super) fn new(id: &'a str) -> Self {
+            ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
+            Self(id)
+        }
+    }
+    impl Drop for Listener<'_> {
+        fn drop(&mut self) {
+            ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).remove(self.0);
+        }
+    }
+
+    pub(crate) fn listening() -> Vec<String> {
+        ACTIVE.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+pub(crate) use connections::listening;
+
 /// Waits on `session` for the inbox to grow and calls `new_mail` each time it does, until
 /// the connection is lost. Read flags, deletions and anything else the server reports are
 /// left to the regular sync.
 pub(crate) async fn watch_inbox(
     mut session: ImapSession,
+    _account_id: &str,
     renew: Duration,
     mut new_mail: impl FnMut(),
 ) -> WatchEnd {
@@ -71,6 +102,8 @@ pub(crate) async fn watch_inbox(
             Err(_) => return lost("start waiting", "timed out".into()),
         }
         waited_before = true;
+        #[cfg(any(target_os = "android", test))]
+        let _listening = connections::Listener::new(_account_id);
         let started = Instant::now();
         while let Some(remaining) = renew.checked_sub(started.elapsed()).filter(|d| !d.is_zero()) {
             let heard = {
@@ -94,6 +127,8 @@ pub(crate) async fn watch_inbox(
                 Err(e) => return lost("waiting", e.to_string()),
             }
         }
+        #[cfg(any(target_os = "android", test))]
+        drop(_listening);
         session = match tokio::time::timeout(STEP, idle.done()).await {
             Ok(Ok(session)) => session,
             Ok(Err(e)) => return lost("end waiting", e.to_string()),
@@ -154,7 +189,7 @@ pub(crate) async fn watch_account(db: &Database, account_id: &str, wake: &tokio:
         let via = crate::net_proxy::via(account_id);
         let connection = async {
             let end = match imap::connect_imap(via, &account.server_config, &account.email, &password, false).await {
-                Ok(session) => watch_inbox(session, RENEW, || wake.notify_one()).await,
+                Ok(session) => watch_inbox(session, account_id, RENEW, || wake.notify_one()).await,
                 Err(e) if imap::login_rejected(&e) => return false,
                 Err(e) => WatchEnd::Lost(e),
             };
@@ -292,10 +327,12 @@ mod tests {
             ]),
         );
         let woken = AtomicUsize::new(0);
-        let end = watch_inbox(login(stream).await, Duration::from_secs(30), || {
+        let end = watch_inbox(login(stream).await, "arrival", Duration::from_secs(30), || {
+            assert!(listening().iter().any(|id| id == "arrival"));
             woken.fetch_add(1, Ordering::SeqCst);
         })
         .await;
+        assert!(!listening().iter().any(|id| id == "arrival"));
         assert_eq!(woken.load(Ordering::SeqCst), 2);
         assert!(matches!(end, WatchEnd::Lost(_)), "{end:?}");
         let commands = served.await.unwrap();
@@ -308,7 +345,7 @@ mod tests {
     async fn a_server_without_idle_is_left_to_the_minute_schedule() {
         let (stream, served) = server(false, &[3], During::Silence);
         let woken = AtomicUsize::new(0);
-        let end = watch_inbox(login(stream).await, Duration::from_secs(30), || {
+        let end = watch_inbox(login(stream).await, "unavailable", Duration::from_secs(30), || {
             woken.fetch_add(1, Ordering::SeqCst);
         })
         .await;
@@ -322,7 +359,7 @@ mod tests {
     async fn a_server_that_lists_idle_but_refuses_it_is_not_asked_again() {
         let (stream, served) = server(true, &[3], During::Refuse);
         let woken = AtomicUsize::new(0);
-        let end = watch_inbox(login(stream).await, Duration::from_secs(30), || {
+        let end = watch_inbox(login(stream).await, "refused", Duration::from_secs(30), || {
             woken.fetch_add(1, Ordering::SeqCst);
         })
         .await;
@@ -339,7 +376,7 @@ mod tests {
         let woken = Arc::new(AtomicUsize::new(0));
         let counter = woken.clone();
         let watching = tokio::spawn(async move {
-            watch_inbox(login(stream).await, Duration::from_millis(60), move || {
+            watch_inbox(login(stream).await, "renewal", Duration::from_millis(60), move || {
                 counter.fetch_add(1, Ordering::SeqCst);
             })
             .await
@@ -354,6 +391,8 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(200)).await;
         // Dropping the watcher closes its connection, which is how a removed account stops it.
         watching.abort();
+        let _ = watching.await;
+        assert!(!listening().iter().any(|id| id == "renewal"));
         let commands = served.await.unwrap();
         assert_eq!(woken.load(Ordering::SeqCst), 1);
         let cycle = ["IDLE", "DONE", "EXAMINE \"INBOX\""];
